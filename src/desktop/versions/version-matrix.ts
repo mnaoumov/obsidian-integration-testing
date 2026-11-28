@@ -312,7 +312,7 @@ export function parseVersionSpecList(raw: string): string[] {
  * @returns The specifiers to resolve, and whether they came from the default list.
  */
 export function resolveRequestedSpecs(versions: readonly string[] | string | undefined): ResolveRequestedSpecsResult {
-  const specs = typeof versions === 'string' ? parseVersionSpecList(versions) : [...versions ?? []];
+  const specs = typeof versions === 'string' ? parseVersionSpecList(versions) : [...(versions ?? [])];
   return specs.length === 0 ? { isDefault: true, specs: [...DEFAULT_OBSIDIAN_VERSION_SPECS] } : { isDefault: false, specs };
 }
 

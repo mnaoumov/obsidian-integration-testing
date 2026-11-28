@@ -139,7 +139,7 @@ export function checkIsSourceFileName(fileName: string): boolean {
  */
 export async function findNewestSourceModification(projectRoot: string): Promise<null | SourceModification> {
   const paths = [
-    ...await listSourcePaths(join(projectRoot, SOURCE_DIRECTORY_NAME)),
+    ...(await listSourcePaths(join(projectRoot, SOURCE_DIRECTORY_NAME))),
     ...ROOT_SOURCE_FILE_NAMES.map((fileName) => join(projectRoot, fileName))
   ];
 
@@ -186,7 +186,7 @@ export function willFailOnStaleBuild(options: ObsidianTransportOptions | undefin
  */
 function checkIsStaleBuildAllowedByEnvironment(): boolean {
   const value = process.env[ALLOW_STALE_BUILD_ENVIRONMENT_VARIABLE_NAME]?.trim().toLowerCase() ?? '';
-  return value !== '' && value !== '0' && value !== 'false';
+  return !['', '0', 'false'].includes(value);
 }
 
 /**
@@ -211,7 +211,7 @@ async function listSourcePaths(directory: string): Promise<string[]> {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
       if (!EXCLUDED_DIRECTORY_NAMES.has(entry.name)) {
-        paths.push(...await listSourcePaths(path));
+        paths.push(...(await listSourcePaths(path)));
       }
 
       continue;

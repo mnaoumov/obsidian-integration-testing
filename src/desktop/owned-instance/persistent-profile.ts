@@ -198,7 +198,7 @@ export function mergePersistentObsidianJson(params: MergePersistentObsidianJsonP
   const ownEntry = isRecord(ownEntryCandidate) ? ownEntryCandidate : {};
   vaults[vaultId] = {
     ...ownEntry,
-    ...params.shouldAutoOpenVault && { open: true },
+    ...(params.shouldAutoOpenVault && { open: true }),
     path: params.vaultPath,
     ts: params.ts
   };
@@ -207,7 +207,7 @@ export function mergePersistentObsidianJson(params: MergePersistentObsidianJsonP
   const json: Record<string, unknown> = {
     ...rest,
     // eslint-disable-next-line camelcase -- Obsidian's own obsidian.json field name (old versions' auto-open marker).
-    ...params.shouldAutoOpenVault && { last_open: vaultId },
+    ...(params.shouldAutoOpenVault && { last_open: vaultId }),
     // Stops the app's updater for the run; `restorePersistentProfileUpdates` puts the profile's own value back.
     updateDisabled: true,
     vaults
@@ -228,7 +228,7 @@ export function readPersistentProfileLock(lockPath: string): null | PersistentPr
   } catch {
     return null;
   }
-  return !isRecord(parsed) || typeof parsed['pid'] !== 'number' || typeof parsed['startedAtInMilliseconds'] !== 'number' ? null : { pid: parsed['pid'], startedAtInMilliseconds: parsed['startedAtInMilliseconds'] };
+  return isRecord(parsed) && typeof parsed['pid'] === 'number' && typeof parsed['startedAtInMilliseconds'] === 'number' ? { pid: parsed['pid'], startedAtInMilliseconds: parsed['startedAtInMilliseconds'] } : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

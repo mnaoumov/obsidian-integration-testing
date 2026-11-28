@@ -21,6 +21,7 @@ vi.mock('./process-liveness.ts', () => ({ checkIsProcessAlive: vi.fn() }));
 vi.mock('../log.ts', () => ({ log: vi.fn() }));
 
 const PID = 12_345;
+// eslint-disable-next-line unicorn/consistent-boolean-name -- A mock of `process.kill`, named after what it mocks.
 const mockKill = vi.fn<typeof process.kill>();
 
 describe('asynchronous process tree termination', () => {

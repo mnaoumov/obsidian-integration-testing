@@ -357,8 +357,7 @@ function parseMarker(parsed: unknown, avdName: string): EmulatorMarker | null {
     return null;
   }
 
-  const record = parsed as Record<string, unknown>;
-  const { avdName: markedAvdName, deviceId, ownedEmulatorPids, ownerPid, preLaunchEmulatorPids, startedAtInMilliseconds } = record;
+  const { avdName: markedAvdName, deviceId, ownedEmulatorPids, ownerPid, preLaunchEmulatorPids, startedAtInMilliseconds } = parsed as Record<string, unknown>;
 
   return markedAvdName !== avdName
       || (deviceId !== undefined && typeof deviceId !== 'string')

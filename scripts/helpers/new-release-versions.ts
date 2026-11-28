@@ -60,7 +60,7 @@ export function findNewReleaseVersions(
  * @param channel - The `channel` value, if any.
  * @returns The release channels it names, `public` first.
  */
-export function parseChannels(channel: string | undefined): ReleaseChannel[] {
-  const parts = new Set((channel ?? '').split('+').map((part) => part.trim()));
+export function parseChannels(channel = ''): ReleaseChannel[] {
+  const parts = new Set(channel.split('+').map((part) => part.trim()));
   return RELEASE_CHANNELS.filter((releaseChannel) => parts.has(releaseChannel));
 }

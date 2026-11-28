@@ -108,7 +108,6 @@ function getAstroConfigTypeCheckingConfigs(): Linter.Config[] {
 function getEslintCommentsConfigs(): Linter.Config[] {
   return defineConfig([
     {
-      // eslint-disable-next-line import-x/no-named-as-default-member -- The default export name `recommended` is too confusing.
       extends: [commentsConfigs.recommended],
       files: allFiles,
       rules: {
@@ -505,6 +504,10 @@ function getNoRestrictedSyntaxRulesConfigs(): Linter.Config[] {
         'no-restricted-syntax': [
           'error',
           {
+            message: 'Destructure originalArguments (or originalArgs) into named parameters from the patched signature instead of indexing positionally.',
+            selector: 'Property[key.name="patchHandler"] MemberExpression[computed=true]:matches([property.value=/^[0-9]+$/], [property.raw=/^[0-9]/]):matches([object.type="Identifier"][object.name=/^original(Arguments|Args)$/], [object.type="MemberExpression"][object.property.name=/^original(Arguments|Args)$/], [object.type="MemberExpression"][object.property.value=/^original(Arguments|Args)$/])'
+          },
+          {
             message: 'Do not use definite assignment assertions (!). Initialize the field or make it optional.',
             selector: 'PropertyDefinition[definite=true]'
           },
@@ -566,9 +569,11 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
         [IN_HOUSE_ESLINT_PLUGIN_NAME]: inHouseEslintPlugin
       },
       rules: {
+        'typescript-dev-toolkit/no-direct-dispose-call': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
         'typescript-dev-toolkit/no-undefined-return-type': 'error',
         'typescript-dev-toolkit/no-unresolved-jsdoc-link': 'error',
+        'typescript-dev-toolkit/no-unsafe-class-instance-assignment': 'error',
         'typescript-dev-toolkit/no-unused-params-members': 'error',
         'typescript-dev-toolkit/no-used-underscore-variables': 'error',
         /*
@@ -581,10 +586,28 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
          * suppression in the tree says at its site which of the two it is.
          */
         'typescript-dev-toolkit/params-options-name-match': 'error',
+        /*
+         * Off: its fix imports the `dedent` package, which this harness does not depend on. In shipped code that
+         * would add a runtime dependency (the emulator reaper's bootstrap scripts were among the sites, and the
+         * reaper must load under plain Node with a minimal import graph), and a joined array of lines is how
+         * those serialized scripts are written here on purpose.
+         */
+        'typescript-dev-toolkit/prefer-dedent': 'off',
         'typescript-dev-toolkit/prefer-logical-operator-over-ternary': 'error',
         'typescript-dev-toolkit/prefer-noop-async': 'error',
+        'typescript-dev-toolkit/prefer-spread': 'error',
         'typescript-dev-toolkit/readonly-interface-members': 'error',
         'typescript-dev-toolkit/require-method-template': 'error'
+      }
+    },
+    {
+      files: testFiles,
+      rules: {
+        /*
+         * A test hands a mock where a class instance is expected by design (a stub adapter, a fake transport), so
+         * every such call site is a report here. Shipped code keeps the rule. Same carve-out as the shared config.
+         */
+        'typescript-dev-toolkit/no-unsafe-class-instance-assignment': 'off'
       }
     }
   ]);
@@ -617,6 +640,12 @@ function getStylisticConfigs(): Linter.Config[] {
         '@stylistic/indent': 'off',
         '@stylistic/indent-binary-ops': 'off',
         '@stylistic/jsx-one-expression-per-line': 'off',
+        /*
+         * New in the @stylistic 6 presets, and it fights dprint: it removes the line break dprint puts before the
+         * closing `)` of a multi-line call (`expect(() =>\n  ...\n).toThrow`), and the next format puts it back,
+         * so `lint:fix` and `format` never converge. dprint owns layout here.
+         */
+        '@stylistic/list-style': 'off',
         '@stylistic/no-extra-semi': 'error',
         '@stylistic/object-curly-newline': [
           'error',
@@ -699,6 +728,8 @@ function getTseslintConfigs(): Linter.Config[] {
             'that'
           ]
         }],
+        // Replaced by `typescript-dev-toolkit/no-unsafe-class-instance-assignment`, which walks a mixin base class.
+        '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
         '@typescript-eslint/no-unused-vars': [
           'error',
           {
@@ -864,6 +895,11 @@ function getUnicornConfigs(): Linter.Config[] {
               props: false,
               ref: false,
               refs: false,
+              /*
+               * `repo` is the word git and GitHub use themselves (`gh repo`, `DocsSiteConfig.repo`), so it is
+               * vocabulary rather than an abbreviation.
+               */
+              repo: false,
               src: false,
               util: false,
               utils: false
@@ -882,6 +918,13 @@ function getUnicornConfigs(): Linter.Config[] {
          */
         'unicorn/no-array-reverse': 'off',
         'unicorn/no-array-sort': 'off',
+        /*
+         * The house style writes every block comment with a ` * ` prefix on each line, the `@file` header of
+         * every module included. unicorn 79 put this rule in `recommended`, where it reported 3,638 lines here;
+         * adopting it would rewrite every comment in the tree to settle a matter of taste. The shared config turns
+         * it off for the same reason.
+         */
+        'unicorn/no-asterisk-prefix-in-documentation-comments': 'off',
         /*
          * `continue` inside a nested loop is ordinary, readable control flow here. The rule's remedy is to
          * extract every such loop into its own function, which spreads one coherent traversal across two

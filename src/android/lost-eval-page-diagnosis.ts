@@ -147,15 +147,14 @@ export function parseLostEvalPageState(raw: string): LostEvalPageState | null {
     return null;
   }
 
-  const record = parsed as Record<string, unknown>;
-  const { hasNamespace, href, isLayoutReady, pageAgeInMilliseconds, readyState } = record;
-  return typeof hasNamespace !== 'boolean'
-      || typeof href !== 'string'
-      || typeof isLayoutReady !== 'boolean'
-      || typeof pageAgeInMilliseconds !== 'number'
-      || typeof readyState !== 'string'
-    ? null
-    : { hasNamespace, href, isLayoutReady, pageAgeInMilliseconds, readyState };
+  const { hasNamespace, href, isLayoutReady, pageAgeInMilliseconds, readyState } = parsed as Record<string, unknown>;
+  return typeof hasNamespace === 'boolean'
+      && typeof href === 'string'
+      && typeof isLayoutReady === 'boolean'
+      && typeof pageAgeInMilliseconds === 'number'
+      && typeof readyState === 'string'
+    ? { hasNamespace, href, isLayoutReady, pageAgeInMilliseconds, readyState }
+    : null;
 }
 
 /**

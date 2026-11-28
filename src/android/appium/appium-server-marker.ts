@@ -175,17 +175,16 @@ function parseMarker(parsed: unknown, port: number): AppiumServerMarker | null {
     return null;
   }
 
-  const record = parsed as Record<string, unknown>;
-  const { pid, port: markedPort, startedAtInMilliseconds, stopAttemptedAtInMilliseconds } = record;
+  const { pid, port: markedPort, startedAtInMilliseconds, stopAttemptedAtInMilliseconds } = parsed as Record<string, unknown>;
 
-  return typeof pid !== 'number' || typeof startedAtInMilliseconds !== 'number' || markedPort !== port
-    ? null
-    : {
+  return typeof pid === 'number' && typeof startedAtInMilliseconds === 'number' && markedPort === port
+    ? {
       pid,
       port,
       startedAtInMilliseconds,
       ...(typeof stopAttemptedAtInMilliseconds === 'number' && { stopAttemptedAtInMilliseconds })
-    };
+    }
+    : null;
 }
 
 function writeMarker(marker: AppiumServerMarker): void {

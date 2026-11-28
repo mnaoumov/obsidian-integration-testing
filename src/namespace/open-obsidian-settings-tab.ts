@@ -41,12 +41,6 @@ export interface OpenObsidianSettingsTabParams extends OpenSettingsTabParams {
 }
 
 /**
- * The serialized payload handed to the callback — the whole
- * {@link OpenSettingsTabParams} bag in one JSON-safe field.
- */
-type OpenSettingsTabInput = Record<'openParams', OpenSettingsTabParams>;
-
-/**
  * Opens Obsidian's settings modal on a given tab and waits until that tab has
  * actually rendered, resolving the transport and vault from the current test
  * context.
@@ -66,6 +60,11 @@ type OpenSettingsTabInput = Record<'openParams', OpenSettingsTabParams>;
  *   tab does not render within the timeout.
  */
 export async function openObsidianSettingsTab(params: OpenObsidianSettingsTabParams): Promise<string[]> {
+  /**
+   * The serialized payload handed to the callback — the whole
+   * {@link OpenSettingsTabParams} bag in one JSON-safe field.
+   */
+  type OpenSettingsTabInput = Record<'openParams', OpenSettingsTabParams>;
   const {
     tabId,
     timeoutInMilliseconds,

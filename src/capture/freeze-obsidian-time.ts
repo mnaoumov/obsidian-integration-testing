@@ -74,8 +74,6 @@ export interface FrozenObsidianTime {
   readonly timestamp: number;
 }
 
-type FreezeTimeInput = Record<'timestamp', number>;
-
 // The original `Date`, kept on the window so the restore (a separate
 // evaluation) can put it back, and so a second freeze wraps the original rather
 // than the first freeze's proxy. Kept local rather than declared globally, so
@@ -98,6 +96,7 @@ interface FrozenTimeHolder {
  * @throws Error if the moment is not a valid date.
  */
 export async function freezeObsidianTime(params: FreezeObsidianTimeParams): Promise<FrozenObsidianTime> {
+  type FreezeTimeInput = Record<'timestamp', number>;
   const { date, transport, vaultPath } = params;
   const timestamp = resolveFrozenTimestamp(date);
 

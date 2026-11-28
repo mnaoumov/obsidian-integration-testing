@@ -54,8 +54,6 @@ export interface AssertNoForbiddenElementsParams {
   readonly vaultPath?: string;
 }
 
-type ForbiddenInput = Record<'selectors', string[]>;
-
 /**
  * Throws when a visible element matches one of the forbidden selectors.
  *
@@ -64,6 +62,7 @@ type ForbiddenInput = Record<'selectors', string[]>;
  * @throws Error naming the first selector a visible element matched.
  */
 export async function assertNoForbiddenElements(params: AssertNoForbiddenElementsParams): Promise<void> {
+  type ForbiddenInput = Record<'selectors', string[]>;
   const { action = 'The capture', forbiddenSelectors, transport, vaultPath } = params;
   const selectors = [...new Set(forbiddenSelectors)];
   if (selectors.length === 0) {

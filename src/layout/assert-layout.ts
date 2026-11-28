@@ -180,11 +180,6 @@ interface PixelBox {
 
 type PixelStep = 'begin' | 'blur' | 'end';
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- An interface does not satisfy the input constraint.
-type PixelStepInput = {
-  readonly step: PixelStep;
-};
-
 interface RegionDiffersParams {
   readonly box: PixelBox;
   readonly first: Uint8Array;
@@ -195,11 +190,6 @@ interface RootProbe {
   readonly isMobile: boolean;
   readonly isRootFound: boolean;
 }
-
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- An interface does not satisfy the input constraint.
-type RootProbeInput = {
-  readonly root: string;
-};
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- An interface does not satisfy the input constraint.
 type SmallTargetsInput = {
@@ -289,6 +279,10 @@ async function captureFrame(target: TransportTarget): Promise<Uint8Array> {
 }
 
 async function checkIsPixelStepApplied(target: TransportTarget, step: PixelStep): Promise<boolean> {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- An interface does not satisfy the input constraint.
+  type PixelStepInput = {
+    readonly step: PixelStep;
+  };
   return await evaluate<PixelStepInput, boolean>(target, {
     callback: ({ step: currentStep }) => {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the layout-check record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
@@ -519,6 +513,10 @@ async function pressTab(target: TransportTarget): Promise<void> {
 }
 
 async function probeRoot(target: TransportTarget, root: string): Promise<RootProbe> {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- An interface does not satisfy the input constraint.
+  type RootProbeInput = {
+    readonly root: string;
+  };
   return await evaluate<RootProbeInput, RootProbe>(target, {
     callback: ({ obsidianModule, root: rootSelector }) => ({
       isMobile: obsidianModule.Platform.isMobile,
@@ -571,9 +569,11 @@ async function readFocusStop(target: TransportTarget, input: FocusStopInput): Pr
       // itself with `:focus-visible::after`), so all three parts are compared.
       const parts = ['', '::before', '::after'];
 
-      function readParts(partOwner: Element): PartStyle[] {
+      const focusedElement: Element = el;
+
+      function readParts(): PartStyle[] {
         return parts.map((part) => {
-          const style = getComputedStyle(partOwner, part === '' ? null : part);
+          const style = getComputedStyle(focusedElement, part === '' ? null : part);
           return {
             isOutlineVisible: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
             outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} offset ${style.outlineOffset}`,
@@ -583,9 +583,9 @@ async function readFocusStop(target: TransportTarget, input: FocusStopInput): Pr
       }
 
       try {
-        const focused = readParts(el);
+        const focused = readParts();
         el.blur();
-        const plain = readParts(el);
+        const plain = readParts();
         // `focusVisible` keeps `:focus-visible` matching on a script focus.
         el.focus({ focusVisible: true } as FocusOptions);
         if (document.activeElement !== el) {

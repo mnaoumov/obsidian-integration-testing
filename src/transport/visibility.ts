@@ -61,8 +61,8 @@ export const NO_SANDBOX_LAUNCH_FLAG = '--no-sandbox';
  * @param shouldDisableSandbox - The resolved option value (omitted → sandbox kept).
  * @returns `[{@link NO_SANDBOX_LAUNCH_FLAG}]` when the sandbox should be disabled, else `[]`.
  */
-export function resolveSandboxLaunchArguments(shouldDisableSandbox?: boolean): string[] {
-  return (shouldDisableSandbox ?? false) ? [NO_SANDBOX_LAUNCH_FLAG] : [];
+export function resolveSandboxLaunchArguments(shouldDisableSandbox = false): string[] {
+  return shouldDisableSandbox ? [NO_SANDBOX_LAUNCH_FLAG] : [];
 }
 
 /**
@@ -71,8 +71,8 @@ export function resolveSandboxLaunchArguments(shouldDisableSandbox?: boolean): s
  * @param isAppiumConsoleVisible - The resolved option value (omitted → hidden).
  * @returns `true` when the console window should be hidden (the default).
  */
-export function shouldHideAppiumConsole(isAppiumConsoleVisible?: boolean): boolean {
-  return !(isAppiumConsoleVisible ?? false);
+export function shouldHideAppiumConsole(isAppiumConsoleVisible = false): boolean {
+  return !isAppiumConsoleVisible;
 }
 
 /**
@@ -82,8 +82,8 @@ export function shouldHideAppiumConsole(isAppiumConsoleVisible?: boolean): boole
  * @param isEmulatorVisible - The resolved option value (omitted → hidden).
  * @returns `true` when the emulator window should be hidden (the default).
  */
-export function shouldHideEmulatorWindow(isEmulatorVisible?: boolean): boolean {
-  return !(isEmulatorVisible ?? false);
+export function shouldHideEmulatorWindow(isEmulatorVisible = false): boolean {
+  return !isEmulatorVisible;
 }
 
 /**
@@ -92,6 +92,6 @@ export function shouldHideEmulatorWindow(isEmulatorVisible?: boolean): boolean {
  * @param isObsidianAppVisible - The resolved option value (omitted → visible).
  * @returns `true` when the window should be hidden.
  */
-export function shouldHideObsidianApp(isObsidianAppVisible?: boolean): boolean {
-  return !(isObsidianAppVisible ?? true);
+export function shouldHideObsidianApp(isObsidianAppVisible = true): boolean {
+  return !isObsidianAppVisible;
 }

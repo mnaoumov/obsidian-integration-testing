@@ -829,8 +829,8 @@ async function readJson<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(path, 'utf-8')) as T;
 }
 
-async function readPackageJson(cwd?: string): Promise<PackageJson> {
-  return await readJson<PackageJson>(getPackageJsonPath(cwd));
+async function readPackageJson(): Promise<PackageJson> {
+  return await readJson<PackageJson>(getPackageJsonPath());
 }
 
 function resolvePathFromRoot(path: string, cwd?: string): null | string {
@@ -838,8 +838,8 @@ function resolvePathFromRoot(path: string, cwd?: string): null | string {
   return rootFolder ? resolve(rootFolder, path) : null;
 }
 
-function resolvePathFromRootSafe(path: string, cwd?: string): string {
-  return resolvePathFromRoot(path, cwd) ?? path;
+function resolvePathFromRootSafe(path: string): string {
+  return resolvePathFromRoot(path) ?? path;
 }
 
 async function writeJson(path: string, data: unknown): Promise<void> {

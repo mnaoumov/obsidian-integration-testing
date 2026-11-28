@@ -391,7 +391,7 @@ describe('AppiumTransport.registerVault', () => {
   // against a mocked `node:fs`, and the Android integration suites asserted nothing about `app.json`.
   it('should NOT push the marker over an app.json the device already has', async () => {
     mockExec.mockReset().mockImplementation((command: string | string[]) => {
-      return Array.isArray(command) && command.includes('cat') ? Promise.resolve('{"alwaysUpdateLinks":true,"settingsPopoutWindow":false}') : Promise.resolve('');
+      return Promise.resolve(Array.isArray(command) && command.includes('cat') ? '{"alwaysUpdateLinks":true,"settingsPopoutWindow":false}' : '');
     });
 
     await transport.registerVault('/tmp/my-vault');
@@ -424,7 +424,7 @@ describe('AppiumTransport.registerVault', () => {
   // and leaves a vault Obsidian will not open. Output that does not parse has to mean "push".
   it('should still push the marker when the probe comes back as an error message naming the path', async () => {
     mockExec.mockReset().mockImplementation((command: string | string[]) => {
-      return Array.isArray(command) && command.includes('cat') ? Promise.resolve('cat: /sdcard/Documents/my-vault/.obsidian/app.json: No such file or directory\n') : Promise.resolve('');
+      return Promise.resolve(Array.isArray(command) && command.includes('cat') ? 'cat: /sdcard/Documents/my-vault/.obsidian/app.json: No such file or directory\n' : '');
     });
 
     await transport.registerVault('/tmp/my-vault');

@@ -378,8 +378,7 @@ export function parseMobileLayoutPageState(json: string): MobileLayoutPageState 
   if (typeof value !== 'object' || value === null) {
     return null;
   }
-  const record = value as Record<string, unknown>;
-  const { isLayoutReady, isMobileEmulationStored, isMobileLayout, isReloadPending, widthInPixels } = record;
+  const { isLayoutReady, isMobileEmulationStored, isMobileLayout, isReloadPending, widthInPixels } = value as Record<string, unknown>;
   const isState = typeof isLayoutReady === 'boolean' && typeof isMobileEmulationStored === 'boolean'
     && typeof isMobileLayout === 'boolean' && typeof isReloadPending === 'boolean' && typeof widthInPixels === 'number';
   return isState ? { isLayoutReady, isMobileEmulationStored, isMobileLayout, isReloadPending, widthInPixels } : null;

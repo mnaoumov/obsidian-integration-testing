@@ -184,12 +184,10 @@ function parseMarker(parsed: unknown, port: number): null | OwnedInstanceExitMar
     return null;
   }
 
-  const record = parsed as Record<string, unknown>;
-  const { code, exitedAtInMilliseconds, outputTail, pid, port: markedPort, signal, spawnError } = record;
+  const { code, exitedAtInMilliseconds, outputTail, pid, port: markedPort, signal, spawnError } = parsed as Record<string, unknown>;
 
-  return typeof exitedAtInMilliseconds !== 'number' || markedPort !== port
-    ? null
-    : {
+  return typeof exitedAtInMilliseconds === 'number' && markedPort === port
+    ? {
       code: typeof code === 'number' ? code : null,
       exitedAtInMilliseconds,
       outputTail: typeof outputTail === 'string' ? outputTail : '',
@@ -197,5 +195,6 @@ function parseMarker(parsed: unknown, port: number): null | OwnedInstanceExitMar
       port,
       signal: typeof signal === 'string' ? signal as NodeJS.Signals : null,
       ...(typeof spawnError === 'string' && { spawnError })
-    };
+    }
+    : null;
 }

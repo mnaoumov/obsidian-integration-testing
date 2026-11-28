@@ -152,8 +152,8 @@ describe('writeEmulatorMarker', () => {
   it('should omit the pre-launch snapshot once the owned PIDs are exact', () => {
     writeEmulatorMarker({ avdName: AVD_NAME, deviceId: 'emulator-5554', ownedEmulatorPids: [LAUNCHER_PID, BACKEND_PID] });
 
-    const [, content] = mockWriteFileSync.mock.calls[0] ?? [];
-    expect(JSON.parse(content ?? '')).not.toHaveProperty('preLaunchEmulatorPids');
+    const [, content = ''] = mockWriteFileSync.mock.calls[0] ?? [];
+    expect(JSON.parse(content)).not.toHaveProperty('preLaunchEmulatorPids');
   });
 
   it('should keep the original start time on a takeover', () => {
@@ -164,8 +164,8 @@ describe('writeEmulatorMarker', () => {
       startedAtInMilliseconds: EARLIER_IN_MILLISECONDS
     });
 
-    const [, content] = mockWriteFileSync.mock.calls[0] ?? [];
-    expect(JSON.parse(content ?? '')).toMatchObject({ ownerPid: CURRENT_PID, startedAtInMilliseconds: EARLIER_IN_MILLISECONDS });
+    const [, content = ''] = mockWriteFileSync.mock.calls[0] ?? [];
+    expect(JSON.parse(content)).toMatchObject({ ownerPid: CURRENT_PID, startedAtInMilliseconds: EARLIER_IN_MILLISECONDS });
   });
 
   it('should log rather than throw when the marker cannot be written', () => {

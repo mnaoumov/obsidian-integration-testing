@@ -143,8 +143,8 @@ export function resolveInstallerCompatibilityAction(params: ResolveInstallerComp
  * @param shouldThrow - The configured option value (omitted → throw).
  * @returns `true` when an unrunnable pin should throw (the default).
  */
-export function willThrowOnIncompatibleInstaller(shouldThrow?: boolean): boolean {
-  return shouldThrow ?? true;
+export function willThrowOnIncompatibleInstaller(shouldThrow = true): boolean {
+  return shouldThrow;
 }
 
 /**
@@ -155,8 +155,8 @@ export function willThrowOnIncompatibleInstaller(shouldThrow?: boolean): boolean
  * @param shouldThrow - The configured option value (omitted → throw).
  * @returns `true` when a silent fallback should throw (the default).
  */
-export function willThrowOnSilentAsarFallback(shouldThrow?: boolean): boolean {
-  return shouldThrow ?? true;
+export function willThrowOnSilentAsarFallback(shouldThrow = true): boolean {
+  return shouldThrow;
 }
 
 /**
@@ -167,6 +167,6 @@ export function willThrowOnSilentAsarFallback(shouldThrow?: boolean): boolean {
  * @param shouldWarn - The configured option value (omitted → warn).
  * @returns `true` when the warnings should be emitted (the default).
  */
-export function willWarnOnCompatibilityIssues(shouldWarn?: boolean): boolean {
-  return shouldWarn ?? true;
+export function willWarnOnCompatibilityIssues(shouldWarn = true): boolean {
+  return shouldWarn;
 }

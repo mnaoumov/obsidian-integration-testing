@@ -1048,7 +1048,7 @@ class AppiumTransportFactory {
    * @returns A configured Appium transport.
    */
   public async create(options: ObsidianAndroidAppiumTransportOptions): Promise<ObsidianTransport> {
-    return options.sessionId !== undefined && options.deviceId !== undefined ? this.attachToExistingSession(options.sessionId, options.deviceId, options) : this.createNewSession(options);
+    return options.sessionId === undefined || options.deviceId === undefined ? this.createNewSession(options) : this.attachToExistingSession(options.sessionId, options.deviceId, options);
   }
 
   /**

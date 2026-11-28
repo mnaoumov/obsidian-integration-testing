@@ -143,12 +143,12 @@ export function buildEmulatorArguments(params: BuildEmulatorArgumentsParams): st
  */
 export function buildEmulatorEnvironment(baseEnvironment: NodeJS.ProcessEnv): EmulatorEnvironment {
   const existingFilter = baseEnvironment[RUST_LOG_VARIABLE_NAME];
-  return existingFilter !== undefined && existingFilter !== ''
-    ? { environment: { ...baseEnvironment }, isNetsimLogGuarded: false }
-    : {
+  return existingFilter === undefined || existingFilter === ''
+    ? {
       environment: { ...baseEnvironment, [RUST_LOG_VARIABLE_NAME]: NETSIM_LOG_FILTER },
       isNetsimLogGuarded: true
-    };
+    }
+    : { environment: { ...baseEnvironment }, isNetsimLogGuarded: false };
 }
 
 /**

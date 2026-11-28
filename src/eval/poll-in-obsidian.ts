@@ -141,6 +141,7 @@ export async function pollInObsidian<Input extends GenericObject, PollResult, TC
     const evalParams: EvalInObsidianParams<Input, Result, TContextId> = {
       callback,
       ...(input !== undefined && { input }),
+      // eslint-disable-next-line typescript-dev-toolkit/no-unsafe-class-instance-assignment -- The caller's own `ContextId` passed through unchanged; nothing here builds one.
       ...(contextId !== undefined && { contextId }),
       ...(transport !== undefined && { transport }),
       ...(vaultPath !== undefined && { vaultPath })

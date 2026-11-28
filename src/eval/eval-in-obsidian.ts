@@ -38,18 +38,6 @@ interface EvalErrorEnvelope {
   readonly value: string;
 }
 
-/**
- * Discriminated envelope returned by the registered `evalWrapper` from inside the Obsidian process.
- *
- * - `EvalErrorEnvelope` — `callback` threw; `value` is the serialized error.
- * - `EvalUndefinedEnvelope` — `callback` returned `undefined`.
- * - `EvalValueEnvelope` — `callback` returned a JSON-serializable value.
- */
-type EvalResultEnvelope =
-  | EvalErrorEnvelope
-  | EvalUndefinedEnvelope
-  | EvalValueEnvelope;
-
 interface EvalUndefinedEnvelope {
   readonly type: 'undefined';
 }
@@ -1126,6 +1114,17 @@ export interface WaitUntilParams {
 export async function evalInObsidian<Input extends GenericObject, Result, TContextId extends ContextId<unknown> | undefined = undefined>(
   params: EvalInObsidianParams<Input, Result, TContextId>
 ): Promise<Result> {
+  /**
+   * Discriminated envelope returned by the registered `evalWrapper` from inside the Obsidian process.
+   *
+   * - `EvalErrorEnvelope` — `callback` threw; `value` is the serialized error.
+   * - `EvalUndefinedEnvelope` — `callback` returned `undefined`.
+   * - `EvalValueEnvelope` — `callback` returned a JSON-serializable value.
+   */
+  type EvalResultEnvelope =
+    | EvalErrorEnvelope
+    | EvalUndefinedEnvelope
+    | EvalValueEnvelope;
   const { callback, contextId, input = {}, shouldSkipPreflightChecks = false, transport: transportOverride, vaultPath } = params;
   const cwd = vaultPath ?? getVaultPath() ?? process.cwd();
 

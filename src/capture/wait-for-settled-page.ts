@@ -90,10 +90,6 @@ interface TransportTarget {
 // The closure input is a `type` alias rather than an interface: an interface
 // carries no index signature, so it does not satisfy `evalInObsidian`'s
 // `Record<string, unknown>` input constraint.
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- See above.
-type WatchInput = {
-  readonly rootSelector: null | string;
-};
 
 /**
  * Waits until the page (or the part `root` names) has had no DOM change for
@@ -106,6 +102,13 @@ type WatchInput = {
  * kept changing.
  */
 export async function waitForSettledPage(options: WaitForSettledPageOptions = {}): Promise<void> {
+  // The closure input is a `type` alias rather than an interface: an interface
+  // carries no index signature, so it does not satisfy `evalInObsidian`'s
+  // `Record<string, unknown>` input constraint.
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- See above.
+  type WatchInput = {
+    readonly rootSelector: null | string;
+  };
   const { quietInMilliseconds, root, timeoutInMilliseconds } = resolveSettleOptions(options);
   const target = normalizeOptionalProperties<TransportTarget>({
     transport: options.transport,

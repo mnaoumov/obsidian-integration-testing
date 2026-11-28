@@ -180,9 +180,9 @@ export function readAppiumToolchainMarker(): AppiumToolchainMarker | null {
   }
 
   const { appiumVersion, checkedAtInMilliseconds, driverName } = parsed as Record<string, unknown>;
-  return typeof appiumVersion !== 'string' || typeof checkedAtInMilliseconds !== 'number' || typeof driverName !== 'string'
-    ? null
-    : { appiumVersion, checkedAtInMilliseconds, driverName };
+  return typeof appiumVersion === 'string' && typeof checkedAtInMilliseconds === 'number' && typeof driverName === 'string'
+    ? { appiumVersion, checkedAtInMilliseconds, driverName }
+    : null;
 }
 
 /**

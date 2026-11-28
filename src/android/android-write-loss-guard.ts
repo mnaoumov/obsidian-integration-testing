@@ -102,10 +102,11 @@ export function installAndroidWriteLossGuard(this: void): AndroidWriteLossGuardI
     return 'already-installed';
   }
 
-  const adapter = holder.app?.vault?.adapter;
-  if (!adapter) {
+  const maybeAdapter = holder.app?.vault?.adapter;
+  if (!maybeAdapter) {
     return 'no-vault-adapter';
   }
+  const adapter: DataAdapter = maybeAdapter;
 
   const state: WriteLossGuardState = { rewrites: [] };
   holder.__obsidianIntegrationTestingWriteLossGuard = state;
@@ -115,13 +116,13 @@ export function installAndroidWriteLossGuard(this: void): AndroidWriteLossGuardI
   // One rewrite has always been enough; the second is there so a repeat loss is reported, not looped on.
   const MAX_REWRITES = 2;
 
-  async function rewriteIfLost(target: DataAdapter, path: string, byteLength: number, rewrite: () => Promise<void>): Promise<void> {
+  async function rewriteIfLost(path: string, byteLength: number, rewrite: () => Promise<void>): Promise<void> {
     if (byteLength === 0) {
       return;
     }
 
     for (let attempt = 1; attempt <= MAX_REWRITES; attempt++) {
-      const stat = await target.stat(path);
+      const stat = await adapter.stat(path);
       if (stat?.size !== 0) {
         return;
       }
@@ -133,12 +134,12 @@ export function installAndroidWriteLossGuard(this: void): AndroidWriteLossGuardI
 
   adapter.write = async (path, data, options): Promise<void> => {
     await originalWrite(path, data, options);
-    await rewriteIfLost(adapter, path, new TextEncoder().encode(data).byteLength, () => originalWrite(path, data, options));
+    await rewriteIfLost(path, new TextEncoder().encode(data).byteLength, () => originalWrite(path, data, options));
   };
 
   adapter.writeBinary = async (path, data, options): Promise<void> => {
     await originalWriteBinary(path, data, options);
-    await rewriteIfLost(adapter, path, data.byteLength, () => originalWriteBinary(path, data, options));
+    await rewriteIfLost(path, data.byteLength, () => originalWriteBinary(path, data, options));
   };
 
   return 'installed';

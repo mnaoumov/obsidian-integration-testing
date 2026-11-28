@@ -124,7 +124,7 @@ export function buildOwnedObsidianJson(params: BuildOwnedObsidianJsonParams): Ow
     // A present-but-undefined auto-open marker is not a shape any of them was tested
     // against.
     // eslint-disable-next-line camelcase -- Obsidian's own obsidian.json field name (old versions' auto-open marker).
-    ...shouldAutoOpenVault && { last_open: params.vaultId },
+    ...(shouldAutoOpenVault && { last_open: params.vaultId }),
     updateDisabled: true,
     vaults: { [params.vaultId]: entry }
   };

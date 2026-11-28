@@ -109,6 +109,7 @@ export class TemporaryVault {
    * @param path - An explicit vault path. If omitted, a temp directory is created.
    * @param options - Vault options.
    */
+  // eslint-disable-next-line unicorn/prefer-options-parameter -- Permanent: the public constructor signature, which consumers call as `new TemporaryVault(path)`; an options object would be a breaking change for every one of them.
   public constructor(path?: string, options?: TemporaryVaultConstructorOptions) {
     this.path = path ?? mkdtempSync(join(tmpdir(), TEMP_VAULT_DIR_PREFIX));
     this.#shouldRemoveDirectoryOnDispose = options?.shouldRemoveDirectoryOnDispose ?? path === undefined;

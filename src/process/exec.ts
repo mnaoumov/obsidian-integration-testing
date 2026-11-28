@@ -202,7 +202,7 @@ function execString(command: string, options: ExecOption = {}, rawArguments?: st
     });
 
     child.stdout.on('end', () => {
-      stdout = trimEnd(stdout, '\n');
+      stdout = trimTrailingNewline(stdout);
     });
 
     child.stderr.on('data', (data: Buffer) => {
@@ -213,7 +213,7 @@ function execString(command: string, options: ExecOption = {}, rawArguments?: st
     });
 
     child.stderr.on('end', () => {
-      stderr = trimEnd(stderr, '\n');
+      stderr = trimTrailingNewline(stderr);
     });
 
     child.on('close', (exitCode, exitSignal) => {
@@ -476,12 +476,11 @@ function spawnViaShell(command: string, cwd: string, rawArguments?: string[]): C
 }
 
 /**
- * Removes a suffix from the end of a string if present.
+ * Removes one trailing newline from a string if present.
  *
  * @param value - The string to trim.
- * @param suffix - The suffix to remove.
  * @returns The trimmed string.
  */
-function trimEnd(value: string, suffix: string): string {
-  return value.endsWith(suffix) ? value.slice(0, -suffix.length) : value;
+function trimTrailingNewline(value: string): string {
+  return value.endsWith('\n') ? value.slice(0, -1) : value;
 }

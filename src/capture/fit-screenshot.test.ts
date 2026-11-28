@@ -108,7 +108,7 @@ describe('computeFitToCanvas', () => {
 
 describe('fitScreenshotToCanvas', () => {
   it('should turn a 1344x2992 frame into exactly 900x1600', async () => {
-    const source = await buildSolidPng(1344, 2992);
+    const source = await buildSolidPng();
     const fitted = await fitScreenshotToCanvas(source, STORE_MOBILE_CANVAS);
 
     expect(readPngDimensions(fitted)).toStrictEqual({
@@ -120,7 +120,7 @@ describe('fitScreenshotToCanvas', () => {
   it('should fill the margins from the image rather than leaving them empty', async () => {
     // A red source: the blurred cover fill must make the margin columns red
     // too, which is what distinguishes this from a transparent pillarbox.
-    const source = await buildSolidPng(1344, 2992);
+    const source = await buildSolidPng();
     const fitted = await fitScreenshotToCanvas(source, STORE_MOBILE_CANVAS);
 
     const sharpModule = await importSharpForTest();
@@ -128,44 +128,46 @@ describe('fitScreenshotToCanvas', () => {
       .raw()
       .toBuffer({ resolveWithObject: true });
 
-    function readPixel(x: number, y: number): number[] {
-      const offset = (y * info.width + x) * info.channels;
+    const SAMPLE_Y = 800;
+
+    function readPixelInSampleRow(x: number): number[] {
+      const offset = (SAMPLE_Y * info.width + x) * info.channels;
       return [data[offset] ?? 0, data[offset + 1] ?? 0, data[offset + 2] ?? 0];
     }
 
     const MARGIN_SAMPLE_X = 5;
     const MIRROR_SAMPLE_X = 894;
-    const SAMPLE_Y = 800;
     const STRONG_CHANNEL = 200;
     const WEAK_CHANNEL = 60;
 
     // Far-left margin, dead center vertically.
-    const [leftRed, leftGreen, leftBlue] = readPixel(MARGIN_SAMPLE_X, SAMPLE_Y);
+    const [leftRed, leftGreen, leftBlue] = readPixelInSampleRow(MARGIN_SAMPLE_X);
     expect(leftRed).toBeGreaterThan(STRONG_CHANNEL);
     expect(leftGreen).toBeLessThan(WEAK_CHANNEL);
     expect(leftBlue).toBeLessThan(WEAK_CHANNEL);
 
     // And the mirror column on the right.
-    const [rightRed] = readPixel(MIRROR_SAMPLE_X, SAMPLE_Y);
+    const [rightRed] = readPixelInSampleRow(MIRROR_SAMPLE_X);
     expect(rightRed).toBeGreaterThan(STRONG_CHANNEL);
   });
 });
 
+const SOURCE_HEIGHT_IN_PIXELS = 2992;
+const SOURCE_WIDTH_IN_PIXELS = 1344;
+
 /**
- * Builds a solid red PNG of the given size, as a stand-in for a device frame.
+ * Builds a solid red 1344x2992 PNG, as a stand-in for a device frame.
  *
- * @param widthInPixels - The width to create.
- * @param heightInPixels - The height to create.
  * @returns The PNG bytes.
  */
-async function buildSolidPng(widthInPixels: number, heightInPixels: number): Promise<Uint8Array> {
+async function buildSolidPng(): Promise<Uint8Array> {
   const sharpModule = await importSharpForTest();
   const buffer = await sharpModule.default({
     create: {
       background: { b: 20, g: 20, r: 220 },
       channels: 3,
-      height: heightInPixels,
-      width: widthInPixels
+      height: SOURCE_HEIGHT_IN_PIXELS,
+      width: SOURCE_WIDTH_IN_PIXELS
     }
   })
     .png()

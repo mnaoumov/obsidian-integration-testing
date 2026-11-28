@@ -73,8 +73,6 @@ export interface FrozenAnimations {
   readonly restore: () => Promise<void>;
 }
 
-type FreezeCounts = Record<'finishedCount' | 'pausedCount', number>;
-
 // A `window` property rather than a closure variable: the freeze and the
 // release are two separate evaluations, and the sheet and the animations are
 // not serializable. Kept local rather than declared globally, like every other
@@ -99,6 +97,7 @@ interface FrozenAnimationsRecord {
  * @returns A {@link Promise} that resolves to the {@link FrozenAnimations}.
  */
 export async function freezeAnimations(options?: FreezeAnimationsOptions): Promise<FrozenAnimations> {
+  type FreezeCounts = Record<'finishedCount' | 'pausedCount', number>;
   const { transport, vaultPath } = options ?? {};
 
   const counts = await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, FreezeCounts>>({

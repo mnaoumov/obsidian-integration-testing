@@ -17,6 +17,7 @@ import {
 } from './persistent-profile.ts';
 
 const files = new Map<string, string>();
+// eslint-disable-next-line unicorn/consistent-boolean-name -- A mock of a boolean-returning function, named after what it mocks.
 const aliveMock = vi.hoisted(() => vi.fn<(pid: number) => boolean>());
 
 vi.mock('node:fs', () => ({

@@ -113,8 +113,6 @@ interface CleanUiHolder {
   __obsidianIntegrationTestingCleanUi?: CleanUiRecord | undefined;
 }
 
-type CleanUiInput = Record<'hideInlineTitle' | 'hideRibbon' | 'hideSidebars' | 'hideStatusBar' | 'hideTabHeaders' | 'hideViewHeader', boolean>;
-
 interface CleanUiRecord {
   readonly collapsedSplits: ('left' | 'right')[];
   readonly configs: SavedConfig[];
@@ -137,6 +135,7 @@ interface SavedConfig {
  * @returns A {@link Promise} that resolves to the {@link CleanedObsidianUi}.
  */
 export async function cleanObsidianUi(options?: CleanObsidianUiOptions): Promise<CleanedObsidianUi> {
+  type CleanUiInput = Record<'hideInlineTitle' | 'hideRibbon' | 'hideSidebars' | 'hideStatusBar' | 'hideTabHeaders' | 'hideViewHeader', boolean>;
   const {
     inlineTitle = true,
     ribbon = true,

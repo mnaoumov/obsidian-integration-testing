@@ -15,6 +15,7 @@ interface ErrnoError extends Error {
 
 const PID = 12_345;
 
+// eslint-disable-next-line unicorn/consistent-boolean-name -- A mock of `process.kill`, named after what it mocks.
 const mockKill = vi.hoisted(() => vi.fn<(pid: number, signal: number) => boolean>());
 
 vi.mock('node:process', () => ({

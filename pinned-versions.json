@@ -12,13 +12,15 @@
     "never reports that the advisory it answers is gone and the override with it. Same shape as",
     "obsidian-test-mocks/pinned-versions.json.",
     "",
-    "Known and NOT overridden (2026-10-29): GHSA-gcqx-w48m-w2h4 (low), deepmerge mergeObject() prototype poisoning. It",
-    "affects deepmerge >= 4.2.0, <= 4.3.1 with no patched version, and 4.3.1 (2023) is the latest release, so there is",
-    "nothing to override it to. It is reached only through jest-config (direct here, and under jest, ts-jest and",
-    "@mnaoumov/typescript-dev-toolkit), whose latest 30.5.2 still requires ^4.3.1; `npm audit fix --force` would only",
-    "downgrade jest to 25. Exposure: jest-config merges this repo's own jest configuration, never untrusted input, and",
-    "it never ships. That is all 7 low findings `npm audit` reports. Add an override once a patched deepmerge exists,",
-    "or drop this note once jest-config stops depending on it."
+    "Known and NOT overridden (2026-11-28): GHSA-g3hv-75wg-m249 (moderate), minimatch denial of service through glob-part amplification, on the",
+    "root minimatch 10.2.6 that typedoc 0.28.20 (the newest release) declares as ^10.2.5. typedoc calls Minimatch#set",
+    "with matchOne, which minimatch 11 removed, so a forced override breaks the docs build. It is reached only through",
+    "typedoc-plugin-mdn-links (direct here, and under @mnaoumov/typescript-dev-toolkit), and that is all 4 moderate",
+    "findings `npm audit` reports. Exposure: typedoc globs this repo's own sources while generating the API reference,",
+    "never untrusted input, and it never ships. Every other minimatch consumer is scoped onto 11 by the eslint-plugin-",
+    "import-x, eslint-plugin-tsdoc and test-exclude entries below, and glob 10 and 13 are replaced by the glob entry.",
+    "The upstream fix is TypeStrong/typedoc#3151; drop this note once typedoc takes minimatch 11.",
+    "The deepmerge GHSA-gcqx-w48m-w2h4 note that stood here is gone: `npm audit` stopped reporting it on 2026-11-28."
   ],
   "pins": {
     "@puppeteer/browsers": {
@@ -42,12 +44,33 @@
       "expect": "^7.0.3",
       "manualCheck": "The check reads the range @wdio/utils declares, not a version, because that range is what forces the override. When it moves to ^8 or later the override and this entry can both go. Before lifting it, re-run the deepmergeCustom probe rather than trusting the range alone: @wdio/config passes a handler that reads `meta.key`, and that is precisely the API 8.0.0 renamed, so a regression there would be silent rather than a crash."
     },
+    "eslint-plugin-import-x": {
+      "section": "overrides",
+      "why": "A nested override, { \"minimatch\": \"^11.0.5\" }, so eslint-plugin-import-x, whose range ^9.0.3 || ^10.1.2 || ^11.0.1 otherwise dedupes onto the root minimatch 10 typedoc holds, takes a patched copy for GHSA-g3hv-75wg-m249. It calls only the named minimatch(), which minimatch 11 keeps. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
+      "check": "node -e \"process.stdout.write(String(require('node:fs').existsSync('node_modules/typedoc')))\"",
+      "expect": "true",
+      "manualCheck": "Remove the override once typedoc takes minimatch 11 and the root minimatch is 11, then reinstall and rerun npm audit and npm run lint."
+    },
+    "eslint-plugin-tsdoc": {
+      "section": "overrides",
+      "why": "A nested override, { \"minimatch\": \"^11.0.5\" }, clearing GHSA-g3hv-75wg-m249 (minimatch <11.0.1) for the copy under eslint-plugin-tsdoc alone. eslint-plugin-tsdoc 0.5.4 pins @typescript-eslint/utils ~8.56.0, whose typescript-estree 8.56.1 keeps minimatch 10 and calls only minimatch(filePath, pattern, { dot: true }), which minimatch 11 keeps. Scoped rather than global because typedoc 0.28.20 calls Minimatch#set with matchOne, which minimatch 11 removed. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
+      "check": "node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/eslint-plugin-tsdoc/package.json','utf8')).dependencies['@typescript-eslint/utils'])\"",
+      "expect": "~8.56.0",
+      "manualCheck": "Remove the override when eslint-plugin-tsdoc moves to a typescript-eslint that takes minimatch 11, then reinstall and rerun npm audit and npm run lint."
+    },
     "fflate": {
       "section": "overrides",
       "why": "Clears GHSA-px8p-9vwx-vf98 (fflate unzipSync infinite loop on a malformed ZIP64 archive), which covers 0.7.0 - 0.7.4; 0.7.5 is the fix. Two packages reach fflate here and only one is vulnerable: @shuding/opentype.js declares ^0.7.3 and already resolves 0.7.5 on its own, while satori declares the EXACT 0.7.3 and so keeps a second, vulnerable copy nested under itself. No direct bump reaches it - satori 0.33.4 is the newest release and still pins 0.7.3 - so the override is the only lever, and it dedupes the two copies into one. NEVER take the `npm audit fix --force` remedy: it downgrades satori to 0.32.0. The forced patch bump is safe - 0.7.5 is a patch on the line satori already asks for. Kept caret-ranged so the sweep carries it forward.",
       "check": "node -e \"process.stdout.write(require('satori/package.json').dependencies['fflate'])\"",
       "expect": "0.7.3",
       "manualCheck": "The check reads the range satori itself declares, because that exact pin is what makes the override necessary. When satori moves to a range that admits 0.7.5 or later, the override and this entry can both be deleted."
+    },
+    "glob": {
+      "section": "overrides",
+      "why": "Clears GHSA-3g3m-2fjr-6pw4 (glob >=9.0.0 <=14.0.1, fixed in 14.0.2) and, with it, GHSA-g3hv-75wg-m249 on the minimatch 9 and 10 that glob 10 and 13 nest. jest-config declares glob ^13, and test-exclude 7 and webdriverio's @wdio/config and archiver-utils declare glob ^10; each calls only the named glob / globSync exports, which glob 14 keeps. Replace glob itself rather than the minimatch under it: glob 10 and 13 read Minimatch.set, which minimatch 11 changes. NEVER take the `npm audit fix --force` remedy: it downgrades jest-config to 29. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
+      "check": "node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/jest-config/package.json','utf8')).dependencies['glob'])\"",
+      "expect": "^13.0.6",
+      "manualCheck": "Remove the override when jest-config, test-exclude, @wdio/config and archiver-utils all admit glob >=14.0.2, then reinstall and rerun npm audit, npm run test:jest and the Android vault push (archiver)."
     },
     "js-yaml": {
       "section": "overrides",
@@ -75,6 +98,13 @@
       "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@expressive-code/core/package.json','utf8')).dependencies['postcss-nested'])\"",
       "expect": "^6.0.1",
       "manualCheck": "The check reads @expressive-code/core's own declared range. When it moves to a range that reaches postcss-selector-parser 7.1.6 or later on its own, delete the override and this entry together, then confirm with `npm audit` and `npm run docs:build`, the only gate that runs expressive-code."
+    },
+    "test-exclude": {
+      "section": "overrides",
+      "why": "A nested override, { \"minimatch\": \"^11.0.5\" }, clearing GHSA-g3hv-75wg-m249 for test-exclude 7 (through jest's babel-plugin-istanbul), which declares minimatch ^10.2.2 and calls only minimatch(), which minimatch 11 keeps. Scoped for typedoc's reason (see eslint-plugin-tsdoc). Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
+      "check": "node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/test-exclude/package.json','utf8')).dependencies['minimatch'])\"",
+      "expect": "^10.2.2",
+      "manualCheck": "Remove the override when test-exclude admits minimatch >=11.0.1, then reinstall and rerun npm audit and npm run test:jest."
     },
     "typescript": {
       "section": "devDependencies",

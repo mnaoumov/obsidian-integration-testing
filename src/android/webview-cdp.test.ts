@@ -24,7 +24,7 @@ class FakeWebSocket {
   private readonly listeners = new Map<string, (($event: Event) => void)[]>();
 
   public addEventListener(type: string, listener: ($event: Event) => void): void {
-    this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
   public dispatchEvent($event: Event): void {

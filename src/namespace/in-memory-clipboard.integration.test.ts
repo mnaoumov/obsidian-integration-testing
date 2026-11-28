@@ -95,17 +95,20 @@ describe('useInMemoryClipboard', () => {
             'text/plain': new Blob(['bold'], { type: 'text/plain' })
           })
         ]);
-        async function readType(clipboardItem: ClipboardItem, type: string): Promise<string> {
-          const blob = await clipboardItem.getType(type);
-          return await blob.text();
-        }
         const items = await navigator.clipboard.read();
         const [item] = items;
+        async function readType(type: string): Promise<null | string> {
+          if (!item) {
+            return null;
+          }
+          const blob = await item.getType(type);
+          return await blob.text();
+        }
         return {
           html: clipboard.html,
           itemCount: items.length,
-          readHtml: item ? await readType(item, 'text/html') : null,
-          readText: item ? await readType(item, 'text/plain') : null,
+          readHtml: await readType('text/html'),
+          readText: await readType('text/plain'),
           writtenTexts: [...clipboard.writtenTexts]
         };
       },

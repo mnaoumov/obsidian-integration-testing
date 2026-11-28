@@ -40,7 +40,7 @@ class FakeChildProcess {
   }
 
   public once($event: string, listener: Listener): this {
-    this.listeners.set($event, [...this.listeners.get($event) ?? [], listener]);
+    this.listeners.set($event, [...(this.listeners.get($event) ?? []), listener]);
     return this;
   }
 }

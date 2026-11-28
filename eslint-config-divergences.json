@@ -27,6 +27,9 @@
     "script|no-restricted-syntax|option|options[TSAsExpression > TSAsExpression].message": {
       "why": "Same selector, same severity - the message names this package's own escape hatches (`strictProxy<T>()`, `ensureGenericObject()`), which the shared config does not know about and could not name."
     },
+    "script|typescript-dev-toolkit/prefer-dedent|level": {
+      "why": "Its autofix imports the `dedent` package, which this harness does not depend on. Seven sites were rewritten by `lint:fix` on 2026-11-28, one of them the emulator reaper's relay bootstrap in shipped code, so following the rule would add a runtime dependency to a published package and to the reaper, whose import graph must stay small enough to load under plain Node. The joined-array scripts it flags are serialized code written that way on purpose."
+    },
     "script|unicorn/no-top-level-assignment-in-function|level": {
       "why": "Module-level state written from a function is this package's registry / cache / once-guard pattern - `setTransportOptionsResolver`, the memoized transport, the once-flagged process-cleanup handler. Those shapes are production code here, so the rule is off over the whole tree rather than only where the shared config expects them."
     },

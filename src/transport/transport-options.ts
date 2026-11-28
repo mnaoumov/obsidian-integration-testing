@@ -791,5 +791,5 @@ export function checkIsMobileTransport(options: ObsidianTransportOptions): boole
  */
 // eslint-disable-next-line typescript-dev-toolkit/params-options-name-match -- Permanent: `ObsidianTransportOptions` is one transport options bag read by five helpers, so no per-owner name can satisfy them all.
 export function resolveOwnedConfigDirectory(options: ObsidianTransportOptions): null | string {
-  return options.type !== 'obsidian-cdp' || options.port !== undefined ? null : options.configDirectory ?? null;
+  return options.type === 'obsidian-cdp' && options.port === undefined ? options.configDirectory ?? null : null;
 }

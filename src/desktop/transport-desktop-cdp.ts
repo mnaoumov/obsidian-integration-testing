@@ -787,7 +787,7 @@ export class DesktopCdpTransport implements ObsidianTransport {
    * @returns The owned instance's CDP host and port, or `null`.
    */
   public getOwnedInstanceEndpoint(): null | OwnedInstanceEndpoint {
-    return !this.ownedConfig || !this.ownedInstance ? null : { host: this.cdpHost, port: this.cdpPort };
+    return this.ownedConfig && this.ownedInstance ? { host: this.cdpHost, port: this.cdpPort } : null;
   }
 
   /**

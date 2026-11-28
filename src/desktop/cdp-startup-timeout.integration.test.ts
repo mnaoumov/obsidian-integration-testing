@@ -41,7 +41,7 @@ interface StartupCommandParams {
 }
 
 vi.mock('./owned-instance/obsidian-instance.ts', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./owned-instance/obsidian-instance.ts')>(),
+  ...(await importOriginal<typeof import('./owned-instance/obsidian-instance.ts')>()),
   launchOwnedObsidianInstance: vi.fn(),
   listOwnedInstancePortOwnerPidsAsync: vi.fn()
 }));

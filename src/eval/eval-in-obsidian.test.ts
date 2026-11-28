@@ -34,6 +34,7 @@ vi.mock('../transport/transport-factory.ts', () => ({
   getOrCreateTransport: (): Promise<ObsidianTransport> => Promise.resolve(mockTransport)
 }));
 
+// eslint-disable-next-line unicorn/consistent-boolean-name -- A mock of `existsSync`, named after what it mocks.
 const mockExistsSync = vi.hoisted(() => vi.fn<(path: string) => boolean>().mockReturnValue(true));
 
 vi.mock('node:fs', async (importOriginal) => {

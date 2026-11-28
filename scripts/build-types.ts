@@ -24,13 +24,13 @@ const SRC_DIR = 'src';
 const ESM_DIR = 'dist/lib/esm';
 const CJS_DIR = 'dist/lib/cjs';
 
-function collectFiles(directory: string, extension: string): string[] {
+function collectDeclarationFiles(directory: string): string[] {
   const result: string[] = [];
   for (const entry of readdirSync(directory)) {
     const full = join(directory, entry);
     if (statSync(full).isDirectory()) {
-      result.push(...collectFiles(full, extension));
-    } else if (full.endsWith(extension)) {
+      result.push(...collectDeclarationFiles(full));
+    } else if (full.endsWith('.d.ts')) {
       result.push(full);
     }
   }
@@ -38,7 +38,7 @@ function collectFiles(directory: string, extension: string): string[] {
 }
 
 function copySourceDeclarationFiles(): void {
-  const dtsSourceFiles = collectFiles(SRC_DIR, '.d.ts');
+  const dtsSourceFiles = collectDeclarationFiles(SRC_DIR);
   for (const srcFile of dtsSourceFiles) {
     const relativePath = relative(SRC_DIR, srcFile);
     const destinationPath = join(ESM_DIR, relativePath);
@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   await execFromRoot([...resolveToolCommand({ tool: 'tsc' }), '--project', 'tsconfig.build.json']);
   copySourceDeclarationFiles();
 
-  const dtsFiles = collectFiles(ESM_DIR, '.d.ts');
+  const dtsFiles = collectDeclarationFiles(ESM_DIR);
 
   for (const filePath of dtsFiles) {
     const normalized = toForwardSlash(filePath);
