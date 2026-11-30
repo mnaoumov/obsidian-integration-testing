@@ -406,6 +406,61 @@ export {
   MAXIMUM_FINDINGS_PER_CHECK,
   MAXIMUM_FOCUS_STOP_COUNT
 } from './layout/layout-options.ts';
+export type {
+  BuildFrontmatterResultParams,
+  BuildJsonFileResultParams,
+  BuildNoteResultParams,
+  BuildOpenTabResultParams,
+  BuildPluginDataResultParams,
+  NoteExpectation,
+  NoteStateResultParams,
+  ObsidianVaultMatchers,
+  ResolvedVaultMatcherTarget,
+  VaultMatcherContext,
+  VaultMatcherResult,
+  VaultMatcherTarget
+} from './matchers/vault-matchers.ts';
+export {
+  buildActiveFileResult,
+  buildCommandResult,
+  buildEditorTextResult,
+  buildFileContainingResult,
+  buildFileResult,
+  buildFrontmatterResult,
+  buildJsonFileResult,
+  buildNoteResult,
+  buildOpenTabResult,
+  buildPluginDataResult,
+  buildWorkspaceNodeResult,
+  MAX_VAULT_MATCHER_PREVIEW_LENGTH,
+  obsidianVaultMatchers,
+  resolveVaultMatcherTarget
+} from './matchers/vault-matchers.ts';
+export type {
+  ReadCommandStateParams,
+  ReadNoteStateParams,
+  ReadPluginDataStateParams,
+  VaultActiveFileState,
+  VaultCommandState,
+  VaultEditorState,
+  VaultFileState,
+  VaultNoteParts,
+  VaultNoteState,
+  VaultPluginDataState,
+  VaultStateReadTarget,
+  VaultTabState,
+  VaultWorkspaceNode
+} from './matchers/vault-state.ts';
+export {
+  MAX_VAULT_STATE_LISTED_ENTRY_COUNT,
+  readActiveFileState,
+  readCommandState,
+  readEditorState,
+  readNoteState,
+  readPluginDataState,
+  readTabsState,
+  readWorkspaceState
+} from './matchers/vault-state.ts';
 export type { LibResolver } from './namespace/lib-registry.ts';
 export { registerLibResolver } from './namespace/lib-registry.ts';
 export type { OpenObsidianSettingsTabParams } from './namespace/open-obsidian-settings-tab.ts';

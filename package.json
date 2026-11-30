@@ -78,6 +78,16 @@
         "default": "./dist/lib/cjs/jest/global-teardown.cjs"
       }
     },
+    "./jest-matchers": {
+      "import": {
+        "types": "./dist/lib/esm/jest/matchers.d.mts",
+        "default": "./dist/lib/esm/jest/matchers.mjs"
+      },
+      "require": {
+        "types": "./dist/lib/cjs/jest/matchers.d.cts",
+        "default": "./dist/lib/cjs/jest/matchers.cjs"
+      }
+    },
     "./jest-setup": {
       "import": {
         "types": "./dist/lib/esm/jest/setup.d.mts",
@@ -106,6 +116,16 @@
       "require": {
         "types": "./dist/lib/cjs/vitest/global-setup.d.cts",
         "default": "./dist/lib/cjs/vitest/global-setup.cjs"
+      }
+    },
+    "./vitest-matchers": {
+      "import": {
+        "types": "./dist/lib/esm/vitest/matchers.d.mts",
+        "default": "./dist/lib/esm/vitest/matchers.mjs"
+      },
+      "require": {
+        "types": "./dist/lib/cjs/vitest/matchers.d.cts",
+        "default": "./dist/lib/cjs/vitest/matchers.cjs"
       }
     },
     "./vitest-setup": {
