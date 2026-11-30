@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 18.2.0
+
+This release has 6 new features, 4 fixes and 4 documentation changes. 9 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **namespace:** let composeIntoEditor fail when the document stayed unchanged
+- **capture:** sharp, still and private-safe screenshots
+- **desktop:** add a mobile-layout mode for the desktop instance
+- **capture:** write a screenshot of a failed test's window, with an opt-in screencast buffer
+- **capture:** add waitForSettledPage
+- **layout:** add assertLayout and findLayoutProblems
+
+### Fixed
+
+- **desktop:** open a vault whose layout outlasts the readiness budget
+- **process:** list only a port's listeners on POSIX, never the test runner
+- **plugin:** wait for an in-flight onload before treating a plugin as loaded
+- **ci:** authenticate the metadata refresh's releases API calls
+
+### Documentation
+
+- **readme:** refresh the See also comparison of similar libraries
+- use the standard npm package badge line in the README
+- **readme:** list obsidian-plugin-dev-kit under See also
+- **changelog:** describe the 1.0.0 and 2.5.8 releases for users
+
 ## 18.1.0
 
 This release has 1 new feature, 6 fixes and 1 documentation change. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
