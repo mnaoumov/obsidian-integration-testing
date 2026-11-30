@@ -9,6 +9,7 @@ import type { ObsidianTransport } from '../transport/transport.ts';
 import {
   forgetRegisteredVault,
   getMostRecentRegisteredVault,
+  getRegisteredVaults,
   recordRegisteredVault
 } from './registered-vaults.ts';
 
@@ -22,6 +23,7 @@ describe('registered vaults', () => {
     expect(getMostRecentRegisteredVault()?.path).toBe('b');
     recordRegisteredVault({ path: 'a', transport });
     expect(getMostRecentRegisteredVault()?.path).toBe('a');
+    expect(getRegisteredVaults().map((vault) => vault.path)).toStrictEqual(['b', 'a']);
     forgetRegisteredVault('a');
     expect(getMostRecentRegisteredVault()?.path).toBe('b');
     forgetRegisteredVault('missing');

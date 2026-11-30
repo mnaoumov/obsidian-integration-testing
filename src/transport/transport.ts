@@ -199,6 +199,19 @@ ull.
   readonly startScreencast?: (params: StartScreencastParams) => Promise<ScreencastRecording>;
 
   /**
+   * Takes the V8 coverage of every community plugin script the window showing the given vault has run since the
+   * last take, and writes it as one raw take file under the plugin coverage directory's `raw/` folder.
+   *
+   * Optional and platform-specific: implemented by {@link DesktopCdpTransport} when the plugin coverage is on, absent
+   * on {@link AppiumTransport}. A take resets the counters, so takes add up rather than overlap. Call it before a
+   * reload the harness does not make itself: a reload discards every count not yet taken.
+   *
+   * @param cwd - The vault whose window to take from.
+   * @returns The path of the file written, or `null` when the coverage is off or no plugin script ran.
+   */
+  readonly takePluginCoverage?: (cwd: string) => Promise<null | string>;
+
+  /**
    * Unregisters a vault path from the running Obsidian instance.
    *
    * On desktop: closes the vault window and removes it from the registry.

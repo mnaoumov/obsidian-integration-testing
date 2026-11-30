@@ -40,6 +40,11 @@ import { DesktopCdpTransport } from '../desktop/transport-desktop-cdp.ts';
 import { errorToString } from '../error-to-string.ts';
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
 import { log } from '../log.ts';
+import { resolvePluginCoverageSettings } from '../plugin-coverage/plugin-coverage-options.ts';
+import {
+  clearPluginCoverageTakes,
+  generatePluginCoverageReport
+} from '../plugin-coverage/plugin-coverage-report.ts';
 import { DesktopOnlyPluginSkipError } from '../plugin/desktop-only-plugin-skip-error.ts';
 import {
   enablePluginWithErrorCapture,
@@ -96,6 +101,11 @@ let isCleanupHandlerRegistered = false;
  * run to proceed. See {@link acquireSetupLock}.
  */
 const setupLocks = new Map<CoreSetupResult, SetupLock>();
+
+/**
+ * What each setup needs at teardown to report its plugin coverage, for setups that collect it.
+ */
+const pluginCoveragePlans = new WeakMap<CoreSetupResult, PluginCoveragePlan>();
 
 /**
  * Parameters for {@link coreSetup}.
@@ -366,6 +376,15 @@ interface LogPluginStartupLoadParams {
 }
 
 /**
+ * Where a setup's plugin coverage goes and what it measures.
+ */
+interface PluginCoveragePlan {
+  readonly outputDirectory: string;
+  readonly pluginDirectory: null | string;
+  readonly projectRoot: string;
+}
+
+/**
  * The input {@link logPluginStartupLoad} sends into Obsidian.
  */
 interface PluginStartupLoadInput {
@@ -373,6 +392,33 @@ interface PluginStartupLoadInput {
   The id of the plugin under test.
    */
   readonly pluginId: string;
+}
+
+/**
+ * What {@link preparePluginCoverage} decided.
+ */
+interface PreparedPluginCoverage {
+  readonly outputDirectory: null | string;
+  readonly transportOptions: ObsidianTransportOptions;
+}
+
+/**
+ * Parameters for {@link preparePluginCoverage}.
+ */
+interface PreparePluginCoverageParams {
+  readonly label: string;
+  readonly projectRoot: string;
+  readonly transportOptions: ObsidianTransportOptions;
+}
+
+/**
+ * Parameters for {@link recordPluginCoveragePlan}.
+ */
+interface RecordPluginCoveragePlanParams {
+  readonly outputDirectory: null | string;
+  readonly projectRoot: string;
+  readonly result: CoreSetupResult;
+  readonly shouldInstallPlugin: boolean;
 }
 
 /**
@@ -426,6 +472,14 @@ interface SweepLeftoversParams {
 }
 
 /**
+ * Parameters for {@link writePluginCoverageReport}.
+ */
+interface WritePluginCoverageReportParams {
+  readonly label: string;
+  readonly plan: PluginCoveragePlan;
+}
+
+/**
  * Framework-agnostic global setup logic.
  *
  * Loads `.env` from the project root, creates a transport, creates and registers
@@ -444,8 +498,10 @@ export async function coreSetup(params?: CoreSetupOptions): Promise<CoreSetupRes
     loadEnvFile(envFilePath);
   }
 
-  const transportOptions = resolveIntegrationTransportOptions(params?.transportOptions);
-  const label = transportOptions.type;
+  const resolvedTransportOptions = resolveIntegrationTransportOptions(params?.transportOptions);
+  const label = resolvedTransportOptions.type;
+  const coverage = await preparePluginCoverage({ label, projectRoot, transportOptions: resolvedTransportOptions });
+  const { transportOptions } = coverage;
   const shouldInstallPlugin = params?.installPlugin !== false;
 
   // Before the lock, the sweep and above all the transport: creating a mobile transport boots the AVD and
@@ -535,7 +591,9 @@ export async function coreSetup(params?: CoreSetupOptions): Promise<CoreSetupRes
       transportOptions
     });
 
-    return activateSetupResult({ label, lock, temporaryVault, transport, transportOptions });
+    const result = activateSetupResult({ label, lock, temporaryVault, transport, transportOptions });
+    await recordPluginCoveragePlan({ outputDirectory: coverage.outputDirectory, projectRoot, result, shouldInstallPlugin });
+    return result;
   } catch (error: unknown) {
     log(`[integration-setup:${label}] Setup failed, cleaning up...`);
     try {
@@ -1032,6 +1090,49 @@ async function logPluginStartupLoad(params: LogPluginStartupLoadParams): Promise
 }
 
 /**
+ * Resolves whether the run collects plugin coverage. When it does, clears an earlier run's takes and pins the
+ * resolved directory into the transport options, so the setup's transport and every worker's write to the same
+ * folder whatever their working directory and environment.
+ *
+ * @param params - The log label, the project root and the transport options.
+ * @returns The coverage directory (or `null` while the coverage is off) and the transport options to use.
+ */
+async function preparePluginCoverage(params: PreparePluginCoverageParams): Promise<PreparedPluginCoverage> {
+  const { label, projectRoot, transportOptions } = params;
+  const settings = resolvePluginCoverageSettings({ environment: process.env, options: transportOptions, projectRoot });
+  if (!settings.isEnabled) {
+    return { outputDirectory: null, transportOptions };
+  }
+  if (transportOptions.type === 'obsidian-android-appium') {
+    log(`[integration-setup:${label}] Plugin coverage is desktop only: an Android run collects none.`);
+    return { outputDirectory: null, transportOptions };
+  }
+  await clearPluginCoverageTakes(settings.outputDirectory);
+  log(`[integration-setup:${label}] Collecting plugin coverage into ${settings.outputDirectory}.`);
+  return {
+    outputDirectory: settings.outputDirectory,
+    transportOptions: { ...transportOptions, pluginCoverageDirectory: settings.outputDirectory, shouldCollectPluginCoverage: true }
+  };
+}
+
+/**
+ * Remembers what a setup that collects plugin coverage needs at teardown to report it.
+ *
+ * @param params - The coverage directory (`null` while the coverage is off), the project, the setup and whether it installed the plugin.
+ */
+async function recordPluginCoveragePlan(params: RecordPluginCoveragePlanParams): Promise<void> {
+  const { outputDirectory, projectRoot, result, shouldInstallPlugin } = params;
+  if (outputDirectory === null) {
+    return;
+  }
+  pluginCoveragePlans.set(result, {
+    outputDirectory,
+    pluginDirectory: shouldInstallPlugin ? await resolveDistPath(projectRoot) : null,
+    projectRoot
+  });
+}
+
+/**
  * Registers cleanup handlers for orphaned setups that were never explicitly
  * torn down.
  *
@@ -1231,6 +1332,15 @@ async function sweepLeftovers(params: SweepLeftoversParams): Promise<void> {
  * @param result - The setup result to tear down.
  */
 async function teardownAsync(result: CoreSetupResult): Promise<void> {
+  const coveragePlan = pluginCoveragePlans.get(result);
+  if (coveragePlan) {
+    try {
+      await result.transport.takePluginCoverage?.(result.temporaryVault.path);
+    } catch (error: unknown) {
+      log(`[integration-teardown:${result.transportLabel}] Plugin coverage take failed (non-fatal; the counts since the last take are lost): ${errorToString(error)}`);
+    }
+  }
+
   try {
     await result.temporaryVault.dispose(result.transport);
   } catch (error: unknown) {
@@ -1241,5 +1351,37 @@ async function teardownAsync(result: CoreSetupResult): Promise<void> {
     await result.transport.dispose?.();
   } catch (error: unknown) {
     log(`[integration-teardown:${result.transportLabel}] Transport cleanup error (non-fatal): ${errorToString(error)}`);
+  }
+
+  if (coveragePlan) {
+    await writePluginCoverageReport({ label: result.transportLabel, plan: coveragePlan });
+  }
+}
+
+/**
+ * Writes the plugin coverage report of the run, once every take is on disk. A report that cannot be written is
+ * logged and leaves the takes in place for {@link generatePluginCoverageReport} by hand; it never fails the run.
+ *
+ * @param params - The log label and the run's coverage plan.
+ */
+async function writePluginCoverageReport(params: WritePluginCoverageReportParams): Promise<void> {
+  const { label, plan } = params;
+  if (plan.pluginDirectory === null) {
+    log(`[integration-teardown:${label}] Plugin coverage takes are in ${plan.outputDirectory}; no plugin was installed, so call generatePluginCoverageReport with the plugin folders to report them.`);
+    return;
+  }
+  try {
+    const summary = await generatePluginCoverageReport({
+      outputDirectory: plan.outputDirectory,
+      pluginDirectories: [plan.pluginDirectory],
+      projectRoot: plan.projectRoot
+    });
+    log(
+      `[integration-teardown:${label}] Plugin coverage report written to ${plan.outputDirectory}: `
+        + `statements ${String(summary.statements.pct)}%, branches ${String(summary.branches.pct)}%, `
+        + `functions ${String(summary.functions.pct)}%, lines ${String(summary.lines.pct)}%.`
+    );
+  } catch (error: unknown) {
+    log(`[integration-teardown:${label}] Plugin coverage report failed (non-fatal; the takes stay in ${plan.outputDirectory}): ${errorToString(error)}`);
   }
 }

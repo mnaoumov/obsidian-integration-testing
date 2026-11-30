@@ -243,6 +243,8 @@ async function resolveTarget(options: TransportTarget): Promise<ResolvedTarget> 
 
 async function switchEmulation(params: SwitchEmulationParams): Promise<void> {
   const { isOn, target, timeoutInMilliseconds, widthInPixels } = params;
+  // The switch reloads the window, which discards every plugin coverage count not yet taken.
+  await target.transport.takePluginCoverage?.(target.cwd);
   const outcome = await target.transport.evaluate(buildMobileLayoutSwitchExpression(isOn), { cwd: target.cwd });
   if (outcome !== 'scheduled') {
     throw new Error(`The page has no app.emulateMobile to switch the mobile layout ${isOn ? 'on' : 'off'} with (got ${outcome}).`);
