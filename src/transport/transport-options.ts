@@ -6,11 +6,12 @@
  */
 
 import type { FailureArtifactsTransportOptions } from '../capture/failure-artifacts-options.ts';
+import type { PluginCoverageTransportOptions } from '../plugin-coverage/plugin-coverage-options.ts';
 
 /**
  * Transport options for Android testing via Appium WebView injection.
  */
-export interface ObsidianAndroidAppiumTransportOptions extends FailureArtifactsTransportOptions {
+export interface ObsidianAndroidAppiumTransportOptions extends FailureArtifactsTransportOptions, PluginCoverageTransportOptions {
   /**
    * App package (Android) or bundle ID (iOS).
    * Defaults to `'md.obsidian'`
@@ -468,7 +469,7 @@ export interface ObsidianAndroidAppiumTransportOptions extends FailureArtifactsT
  * {@link ObsidianCdpTransportOptions.port} to instead attach to an
  * already-running Obsidian.
  */
-export interface ObsidianCdpTransportOptions extends FailureArtifactsTransportOptions {
+export interface ObsidianCdpTransportOptions extends FailureArtifactsTransportOptions, PluginCoverageTransportOptions {
   /**
    * Timeout in milliseconds for individual CDP commands.
    *

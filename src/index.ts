@@ -465,6 +465,60 @@ export type { LibResolver } from './namespace/lib-registry.ts';
 export { registerLibResolver } from './namespace/lib-registry.ts';
 export type { OpenObsidianSettingsTabParams } from './namespace/open-obsidian-settings-tab.ts';
 export { openObsidianSettingsTab } from './namespace/open-obsidian-settings-tab.ts';
+export type {
+  IstanbulBranchMapping,
+  IstanbulCoverageMapData,
+  IstanbulFileCoverageData,
+  IstanbulFunctionMapping,
+  IstanbulPosition,
+  IstanbulRange
+} from './plugin-coverage/merge-istanbul-coverage.ts';
+export { mergeIstanbulCoverage } from './plugin-coverage/merge-istanbul-coverage.ts';
+export type {
+  BuildRawPluginCoverageFileNameParams,
+  CoverageRange,
+  FileSourceMapReference,
+  FunctionCoverage,
+  InlineSourceMapReference,
+  PluginCoverageSettings,
+  PluginCoverageSummary,
+  PluginCoverageTotals,
+  PluginCoverageTransportOptions,
+  PluginScriptCoverage,
+  PreciseCoverageEntry,
+  RawPluginCoverage,
+  ResolvePluginCoverageSettingsParams,
+  SourceMapReference
+} from './plugin-coverage/plugin-coverage-options.ts';
+export {
+  buildRawPluginCoverageFileName,
+  checkIsPluginScriptUrl,
+  checkIsProjectSource,
+  DEFAULT_PLUGIN_COVERAGE_DIRECTORY,
+  findBundleOffset,
+  getPluginIdFromScriptUrl,
+  parseRawPluginCoverage,
+  PLUGIN_COVERAGE_ENVIRONMENT_VARIABLE_NAME,
+  PRECISE_COVERAGE_PARAMS,
+  RAW_PLUGIN_COVERAGE_DIRECTORY_NAME,
+  RAW_PLUGIN_COVERAGE_VERSION,
+  readPreciseCoverageEntries,
+  resolvePluginCoverageSettings,
+  resolveSourceMapReference,
+  stripSourceMappingComment
+} from './plugin-coverage/plugin-coverage-options.ts';
+export type {
+  GeneratePluginCoverageReportParams,
+  MergeCoverageReportsParams
+} from './plugin-coverage/plugin-coverage-report.ts';
+export {
+  clearPluginCoverageTakes,
+  DEFAULT_COVERAGE_REPORTERS,
+  generatePluginCoverageReport,
+  mergeCoverageReports
+} from './plugin-coverage/plugin-coverage-report.ts';
+export type { TakePluginCoverageOptions } from './plugin-coverage/take-plugin-coverage.ts';
+export { takePluginCoverage } from './plugin-coverage/take-plugin-coverage.ts';
 export { DesktopOnlyPluginSkipError } from './plugin/desktop-only-plugin-skip-error.ts';
 export type {
   DetectPluginUnloadLeakParams,

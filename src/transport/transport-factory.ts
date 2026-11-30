@@ -225,6 +225,7 @@ import {
 import { log } from '../log.ts';
 import { noopAsync } from '../noop.ts';
 import { normalizeOptionalProperties } from '../normalize-optional-properties.ts';
+import { resolvePluginCoverageSettings } from '../plugin-coverage/plugin-coverage-options.ts';
 import { exec } from '../process/exec.ts';
 import {
   killProcessTree,
@@ -3799,6 +3800,7 @@ async function createCdpTransport(options?: ObsidianCdpTransportOptions): Promis
       cdpPort: options.port,
       commandTimeoutInMilliseconds: options.commandTimeoutInMilliseconds,
       isHarnessOwnedInstance: options.isHarnessOwnedInstance,
+      pluginCoverageDirectory: resolvePluginCoverageDirectory(options) ?? undefined,
       vaultReadyTimeoutInMilliseconds: options.vaultReadyTimeoutInMilliseconds
     }));
   }
@@ -3818,6 +3820,7 @@ async function createCdpTransport(options?: ObsidianCdpTransportOptions): Promis
     deadBootGraceInMilliseconds: resolveDeadBootGraceInMilliseconds(options),
     isObsidianAppVisible: options?.isObsidianAppVisible,
     ownedInstance,
+    pluginCoverageDirectory: resolvePluginCoverageDirectory(options) ?? undefined,
     shouldDisableSandbox: options?.shouldDisableSandbox,
     shouldThrowOnSilentAsarFallback: willThrowOnSilentAsarFallback(options?.shouldThrowOnSilentAsarFallback),
     shouldWarnOnCompatibilityIssues: willWarnOnCompatibilityIssues(options?.shouldWarnOnCompatibilityIssues),
@@ -4122,6 +4125,18 @@ async function resolvePinnedInstallerVersion(spec: string): Promise<string> {
   const publicVersion = await resolveConcreteVersion(PUBLIC_LATEST);
   log(`[transport-factory:obsidian-cdp] ${spec} is ${version}, a Catalyst build with no installer for ${process.platform}; using the ${publicVersion} public installer shell instead.`);
   return publicVersion;
+}
+
+/**
+ * The absolute plugin coverage directory a desktop transport collects into, or `null` while the coverage is off.
+ * Relative to the working directory, which is the project root in a test runner's worker as in its main process.
+ *
+ * @param options - CDP transport options.
+ * @returns The directory, or `null`.
+ */
+function resolvePluginCoverageDirectory(options?: ObsidianCdpTransportOptions): null | string {
+  const settings = resolvePluginCoverageSettings({ environment: process.env, options: options ?? null, projectRoot: process.cwd() });
+  return settings.isEnabled ? settings.outputDirectory : null;
 }
 
 /**

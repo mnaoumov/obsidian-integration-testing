@@ -26,11 +26,19 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs';
+import {
+  mkdir,
+  writeFile
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 
 import type { CaptureScreenshotParams } from '../capture/capture-screenshot.ts';
 import type { ScreencastFrame } from '../capture/failure-artifacts-options.ts';
+import type {
+  PluginScriptCoverage,
+  RawPluginCoverage
+} from '../plugin-coverage/plugin-coverage-options.ts';
 import type {
   ObsidianTransport,
   ScreencastRecording,
@@ -57,6 +65,14 @@ import { EvalCapExceededError } from '../eval/eval-cap-exceeded-error.ts';
 import { DEFAULT_EVAL_CAP_IN_MILLISECONDS } from '../eval/eval-cap.ts';
 import { log } from '../log.ts';
 import { ensureNamespaceBootstrapped } from '../namespace/namespace-bootstrap.ts';
+import {
+  buildRawPluginCoverageFileName,
+  checkIsPluginScriptUrl,
+  PRECISE_COVERAGE_PARAMS,
+  RAW_PLUGIN_COVERAGE_DIRECTORY_NAME,
+  RAW_PLUGIN_COVERAGE_VERSION,
+  readPreciseCoverageEntries
+} from '../plugin-coverage/plugin-coverage-options.ts';
 import { exec } from '../process/exec.ts';
 import { killProcessTreeByPidAsync } from '../process/kill-process-tree.ts';
 import {
@@ -191,6 +207,13 @@ export interface DesktopCdpTransportConfig {
    * instead of attaching to a running one. This is the default desktop mode.
    */
   readonly ownedInstance?: OwnedInstanceConfig;
+
+  /**
+   * The absolute plugin coverage directory. When set, every socket the transport opens starts V8 precise coverage,
+   * and {@link DesktopCdpTransport.takePluginCoverage} writes the community plugin scripts' coverage under its `raw/`
+   * folder: before every reload the harness makes, before a socket is replaced, and at dispose.
+   */
+  readonly pluginCoverageDirectory?: string;
 
   /**
    * Whether to launch the owned instance with Chromium's sandbox disabled
@@ -439,6 +462,8 @@ const OWNED_WINDOW_HIDE_POLL_INTERVAL_IN_MILLISECONDS = 250;
 const PERSISTENT_PROFILE_QUIT_TIMEOUT_IN_MILLISECONDS = 30_000;
 const PERSISTENT_PROFILE_QUIT_POLL_INTERVAL_IN_MILLISECONDS = 250;
 const PERSISTENT_PROFILE_CLOSE_DELAY_IN_MILLISECONDS = 200;
+// How many random bytes tell two plugin coverage takes of one process id apart.
+const PLUGIN_COVERAGE_TAKE_SUFFIX_BYTE_COUNT = 4;
 
 /**
  * Transport that communicates with Desktop Obsidian via Chrome DevTools Protocol.
@@ -478,6 +503,16 @@ export class DesktopCdpTransport implements ObsidianTransport {
    * keeps it alive.
    */
   private readonly pendingCommandsBySocket = new WeakMap<WebSocket, Map<number, PendingCommand>>();
+  // The plugin coverage directory, or `undefined` while the coverage is off.
+  private readonly pluginCoverageDirectory: string | undefined;
+  /**
+   * The socket per vault that collects the plugin coverage, opened beside the command socket and kept open across
+   * reloads and reconnects: closing the session that started precise coverage switches the whole renderer back to
+   * best-effort coverage, and a plugin that loads in that gap, as one does in the startup reload, is not counted.
+   */
+  private readonly pluginCoverageSockets = new Map<string, WebSocket>();
+  // How many takes this transport has written, for the take file names.
+  private pluginCoverageTakeCount = 0;
   /**
    * Self-registered vault paths, normalized like {@link selfRegisteredVaultPaths}, that the instance's
    * registry already listed before this transport sent `vault-open` for them: a vault the user keeps in the
@@ -529,6 +564,7 @@ export class DesktopCdpTransport implements ObsidianTransport {
       isHarnessOwnedInstance = false,
       isObsidianAppVisible = true,
       ownedInstance,
+      pluginCoverageDirectory,
       shouldDisableSandbox = false,
       shouldThrowOnSilentAsarFallback = true,
       shouldWarnOnCompatibilityIssues = true,
@@ -545,6 +581,7 @@ export class DesktopCdpTransport implements ObsidianTransport {
     this.isHarnessOwnedInstance = isHarnessOwnedInstance;
     this.isObsidianAppVisible = isObsidianAppVisible;
     this.ownedConfig = ownedInstance;
+    this.pluginCoverageDirectory = pluginCoverageDirectory;
     this.shouldDisableSandbox = shouldDisableSandbox;
     this.shouldThrowOnSilentAsarFallback = shouldThrowOnSilentAsarFallback;
     this.shouldWarnOnCompatibilityIssues = shouldWarnOnCompatibilityIssues;
@@ -631,6 +668,10 @@ export class DesktopCdpTransport implements ObsidianTransport {
    * process's file handles, which would otherwise fail `rmSync` with `EPERM`.
    */
   public async dispose(): Promise<void> {
+    for (const vaultPath of this.pluginCoverageSockets.keys()) {
+      await this.tryTakePluginCoverage(vaultPath);
+    }
+    this.closePluginCoverageSockets();
     this.disconnect();
     if (!this.ownedConfig) {
       return;
@@ -678,6 +719,7 @@ export class DesktopCdpTransport implements ObsidianTransport {
    * (where async retries are impossible; a leftover temp directory is acceptable).
    */
   public disposeSync(): void {
+    this.closePluginCoverageSockets();
     this.disconnect();
     if (!this.ownedConfig) {
       return;
@@ -944,6 +986,22 @@ ull.
   }
 
   /**
+   * Takes the V8 coverage of every community plugin script the vault's window ran since the last take and writes it
+   * as one raw take file. See {@link ObsidianTransport.takePluginCoverage}.
+   *
+   * @param cwd - The vault whose window to take from.
+   * @returns The path of the file written, or `null` when the coverage is off or no plugin script ran.
+   */
+  public async takePluginCoverage(cwd: string): Promise<null | string> {
+    if (this.pluginCoverageDirectory === undefined) {
+      return null;
+    }
+    await this.ensureConnection(cwd);
+    const ws = this.pluginCoverageSockets.get(cwd);
+    return ws ? await this.takePluginCoverageFromSocket(ws) : null;
+  }
+
+  /**
    * Unregisters a vault by destroying its window and removing it from the registry.
    *
    * Refuses when this transport does not own what it would be tearing down: an
@@ -970,6 +1028,11 @@ ull.
 
     this.selfRegisteredVaultPaths.delete(normalizedVaultPath);
     const wasRegisteredBefore = this.preRegisteredVaultPaths.delete(normalizedVaultPath);
+
+    // The window is about to go, and its counts with it.
+    await this.tryTakePluginCoverage(vaultPath);
+    this.pluginCoverageSockets.get(vaultPath)?.close();
+    this.pluginCoverageSockets.delete(vaultPath);
 
     try {
       await ensureNamespaceBootstrapped(this, vaultPath);
@@ -1231,6 +1294,18 @@ ull.
   }
 
   /**
+   * Closes every plugin coverage socket, without taking: the callers take first when they can.
+   */
+  private closePluginCoverageSockets(): void {
+    for (const ws of this.pluginCoverageSockets.values()) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+    }
+    this.pluginCoverageSockets.clear();
+  }
+
+  /**
    * Connects to a CDP target's WebSocket endpoint.
    *
    * @param target - The CDP target to connect to.
@@ -1336,6 +1411,7 @@ ull.
     if (viewport) {
       await this.sendCommand(this.ws, 'Emulation.setDeviceMetricsOverride', buildMobileLayoutOverridePayload(viewport));
     }
+    await this.ensurePluginCoverageSocket(vaultPath, target);
     return this.ws;
   }
 
@@ -1368,6 +1444,35 @@ ull.
     }
 
     throw new Error(`Obsidian did not start within ${String(AUTO_START_TIMEOUT_IN_MILLISECONDS)}ms. Ensure Obsidian is installed and accessible.`);
+  }
+
+  /**
+   * Opens the vault's plugin coverage socket when the coverage is on and none is open, and starts V8 precise coverage
+   * on it: the profiler, the debugger (for the scripts' sources, with every pause skipped so a `debugger` statement
+   * cannot stop the page) and block-level counts. A socket that closed with its instance (a relaunch) is replaced.
+   *
+   * @param vaultPath - The vault.
+   * @param target - The vault's page target.
+   * @throws Error when CDP refuses a command.
+   */
+  private async ensurePluginCoverageSocket(vaultPath: string, target: CdpTarget): Promise<void> {
+    if (this.pluginCoverageDirectory === undefined || this.pluginCoverageSockets.get(vaultPath)?.readyState === WebSocket.OPEN) {
+      return;
+    }
+    const ws = await this.connectToTarget(target);
+    this.pluginCoverageSockets.set(vaultPath, ws);
+    const commands: readonly (readonly [string, Record<string, unknown>])[] = [
+      ['Profiler.enable', {}],
+      ['Debugger.enable', {}],
+      ['Debugger.setSkipAllPauses', { skip: true }],
+      ['Profiler.startPreciseCoverage', PRECISE_COVERAGE_PARAMS]
+    ];
+    for (const [method, params] of commands) {
+      const response = await this.sendCommand(ws, method, params);
+      if (response.error) {
+        throw new Error(`CDP ${method} failed while starting the plugin coverage: ${response.error.message}`);
+      }
+    }
   }
 
   /**
@@ -2131,6 +2236,8 @@ ull.
         + `the vault opened in restricted mode, as a fresh profile does (isEnabled() now reads ${String(load.isCommunityPluginsEnabled)}). `
         + `Setting enable-plugin-${load.appId} and reloading the window so they load during startup.`
     );
+    // A reload discards every coverage count not yet taken.
+    await this.tryTakePluginCoverage(vaultPath);
     await this.evaluate(buildEnableCommunityPluginsAndReloadExpression(load.appId), { cwd: vaultPath });
     this.disconnect();
     await this.waitForReloadedWindow(vaultPath);
@@ -2230,6 +2337,58 @@ ull.
   }
 
   /**
+   * Takes the coverage of the community plugin scripts from a socket and writes it as one raw take file.
+   *
+   * @param ws - The socket that started the coverage.
+   * @returns The path of the file written, or `null` when the coverage is off, the socket is closed, or no plugin
+   * script ran.
+   * @throws Error when CDP refuses a command.
+   */
+  private async takePluginCoverageFromSocket(ws: WebSocket): Promise<null | string> {
+    if (this.pluginCoverageDirectory === undefined || ws.readyState !== WebSocket.OPEN) {
+      return null;
+    }
+    const response = await this.sendCommand(ws, 'Profiler.takePreciseCoverage', {});
+    if (response.error) {
+      throw new Error(`CDP Profiler.takePreciseCoverage failed: ${response.error.message}`);
+    }
+    // Re-armed AFTER the take: closing another session that started precise coverage switches the renderer's mode, and
+    // starting it again then resets the counts. Measured on 1.15.1: started before the take, the calls made after the
+    // other session closed were lost; taken first, every function and block count survived.
+    await this.sendCommand(ws, 'Profiler.startPreciseCoverage', PRECISE_COVERAGE_PARAMS);
+    const scripts: PluginScriptCoverage[] = [];
+    for (const entry of readPreciseCoverageEntries(response.result)) {
+      if (!checkIsPluginScriptUrl(entry.url)) {
+        continue;
+      }
+      const sourceResponse = await this.sendCommand(ws, 'Debugger.getScriptSource', { scriptId: entry.scriptId });
+      const source: unknown = sourceResponse.result === undefined ? undefined : Reflect.get(sourceResponse.result, 'scriptSource');
+      if (typeof source !== 'string') {
+        log(`[cdp-transport] Plugin coverage: no source for ${entry.url} (script ${entry.scriptId}); its counts are dropped.`);
+        continue;
+      }
+      scripts.push({ functions: entry.functions, source, url: entry.url });
+    }
+    if (scripts.length === 0) {
+      return null;
+    }
+    const rawDirectory = join(this.pluginCoverageDirectory, RAW_PLUGIN_COVERAGE_DIRECTORY_NAME);
+    await mkdir(rawDirectory, { recursive: true });
+    this.pluginCoverageTakeCount++;
+    const filePath = join(
+      rawDirectory,
+      buildRawPluginCoverageFileName({
+        processId: process.pid,
+        randomSuffix: randomBytes(PLUGIN_COVERAGE_TAKE_SUFFIX_BYTE_COUNT).toString('hex'),
+        sequence: this.pluginCoverageTakeCount
+      })
+    );
+    const take: RawPluginCoverage = { scripts, version: RAW_PLUGIN_COVERAGE_VERSION };
+    await writeFile(filePath, JSON.stringify(take));
+    return filePath;
+  }
+
+  /**
    * Puts the persistent profile's held-aside updater state back, if this transport holds it.
    *
    * @param isLastAttempt - Whether a failure is final: it is then logged, and the hold
@@ -2249,6 +2408,23 @@ ull.
     }
     this.restorePersistentProfileUpdates = undefined;
     return true;
+  }
+
+  /**
+   * {@link takePluginCoverage}, logging a failure instead of throwing: used on the way to a reload, a teardown or a
+   * reconnect, which must go ahead whatever happened to the coverage.
+   *
+   * @param vaultPath - The vault whose window to take from.
+   */
+  private async tryTakePluginCoverage(vaultPath: string): Promise<void> {
+    if (this.pluginCoverageDirectory === undefined) {
+      return;
+    }
+    try {
+      await this.takePluginCoverage(vaultPath);
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not take the plugin coverage of ${vaultPath} (non-fatal; its counts since the last take are lost): ${errorToString(error)}`);
+    }
   }
 
   /**

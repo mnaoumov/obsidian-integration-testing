@@ -26,11 +26,13 @@ import {
   setVaultPathResolver
 } from '../transport/context-provider.ts';
 import { registerFailureArtifactHooks } from './failure-artifacts.ts';
+import { registerPluginCoverageHooks } from './plugin-coverage.ts';
 
 setSetupErrorResolver(() => inject('setupError') ?? null);
 setTransportOptionsResolver(() => inject('obsidianTransport') ?? null);
 setVaultPathResolver(() => inject('temporaryVaultPath'));
 
 registerFailureArtifactHooks();
+registerPluginCoverageHooks();
 
 /* v8 ignore stop */

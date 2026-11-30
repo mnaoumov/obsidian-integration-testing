@@ -239,6 +239,8 @@
     "@types/jest": "^30.0.0",
     "@types/semver": "^7.8.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "acorn": "^8.19.0",
+    "ast-v8-to-istanbul": "^1.0.8",
     "astro": "^7.4.13",
     "better-typescript-lib": "^2.12.0",
     "cspell": "^10.6.0",
@@ -255,6 +257,9 @@
     "eslint-plugin-unicorn": "^80.0.0",
     "globals": "^17.14.0",
     "husky": "^9.1.7",
+    "istanbul-lib-coverage": "^3.2.2",
+    "istanbul-lib-report": "^3.0.1",
+    "istanbul-reports": "^3.2.0",
     "jest": "^30.5.2",
     "jest-config": "^30.5.2",
     "jiti": "^2.7.0",
@@ -279,11 +284,31 @@
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
+    "acorn": "^8.19.0",
+    "ast-v8-to-istanbul": "^1.0.8",
+    "istanbul-lib-coverage": "^3.2.2",
+    "istanbul-lib-report": "^3.0.1",
+    "istanbul-reports": "^3.2.0",
     "obsidian": "^1.12.3",
     "sharp": "^0.35.3",
     "type-fest": "^5.6.0 || ^6.0.0"
   },
   "peerDependenciesMeta": {
+    "acorn": {
+      "optional": true
+    },
+    "ast-v8-to-istanbul": {
+      "optional": true
+    },
+    "istanbul-lib-coverage": {
+      "optional": true
+    },
+    "istanbul-lib-report": {
+      "optional": true
+    },
+    "istanbul-reports": {
+      "optional": true
+    },
     "sharp": {
       "optional": true
     }

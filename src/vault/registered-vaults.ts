@@ -49,6 +49,15 @@ export function getMostRecentRegisteredVault(): null | RegisteredVault {
 }
 
 /**
+ * Returns every vault this worker registered and has not disposed, oldest first.
+ *
+ * @returns The vaults.
+ */
+export function getRegisteredVaults(): readonly RegisteredVault[] {
+  return [...registeredVaults];
+}
+
+/**
  * Records a vault as registered, moving it to the end when it was already recorded.
  *
  * @param vault - The vault and its transport.

@@ -20,6 +20,7 @@ import type {
   EvalInObsidianParams,
   GenericObject
 } from '../eval/eval-in-obsidian.ts';
+import type { PluginCoverageTransportOptions } from '../plugin-coverage/plugin-coverage-options.ts';
 import type { ContextId } from '../transport/context-id.ts';
 import type { ObsidianCdpTransportOptions } from '../transport/transport-options.ts';
 import type { AsarFallback } from './compatibility/asar-fallback-detection.ts';
@@ -141,6 +142,15 @@ export interface CdpConnection extends AsyncDisposable {
   readonly port: number;
 
   /**
+   * Takes the V8 coverage of every community plugin script the vault's window ran since the last take and writes
+   * it to the plugin coverage directory: call it before a reload the test makes itself. The connection's dispose
+   * takes too.
+   *
+   * @returns The path of the take file written, or `null` when the coverage is off or no plugin script ran.
+   */
+  readonly takePluginCoverage: () => Promise<null | string>;
+
+  /**
    * The opened vault. Exposes `path` and `populate(...)` for seeding files.
    */
   readonly vault: TemporaryVault;
@@ -149,7 +159,7 @@ export interface CdpConnection extends AsyncDisposable {
 /**
  * Options for {@link connectToCdp}.
  */
-export interface ConnectToCdpOptions {
+export interface ConnectToCdpOptions extends PluginCoverageTransportOptions {
   /**
    * Timeout in milliseconds for individual CDP commands, HTTP target reads and
    * WebSocket handshakes. Owned startup also caps these by its remaining readiness budget.
@@ -436,6 +446,10 @@ export async function connectToCdp(options?: ConnectToCdpOptions): Promise<CdpCo
       await connection.dispose();
     },
 
+    async takePluginCoverage(): Promise<null | string> {
+      return await transport.takePluginCoverage?.(vault.path) ?? null;
+    },
+
     vault
   };
 
@@ -462,7 +476,9 @@ function buildCdpTransportOptions(options?: ConnectToCdpOptions): ObsidianCdpTra
     obsidianInstallerVersion: options?.obsidianInstallerVersion,
     obsidianVersion: options?.obsidianVersion,
     persistentUserDataDirectory: options?.persistentUserDataDirectory,
+    pluginCoverageDirectory: options?.pluginCoverageDirectory,
     port: options?.port,
+    shouldCollectPluginCoverage: options?.shouldCollectPluginCoverage,
     shouldDisableSandbox: options?.shouldDisableSandbox,
     shouldThrowOnIncompatibleInstaller: options?.shouldThrowOnIncompatibleInstaller,
     shouldThrowOnSilentAsarFallback: options?.shouldThrowOnSilentAsarFallback,
