@@ -23,9 +23,9 @@ describe('jest global-setup', () => {
     expect(vault.path).toBe('/tmp/test-vault');
   });
 
-  it('should return undefined transport options when not configured', () => {
+  it('should return null transport options when not configured', () => {
     globalThis.__obsidianIntegrationTesting = undefined;
-    expect(getTransportOptions()).toBeUndefined();
+    expect(getTransportOptions()).toBeNull();
   });
 
   it('should return transport options when configured', () => {
