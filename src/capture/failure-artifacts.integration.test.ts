@@ -24,6 +24,7 @@ import {
   startFailureScreencast,
   writeFailureArtifacts
 } from './failure-artifacts.ts';
+import { startFailureStateRecorder } from './failure-state.ts';
 
 const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 60_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 60_000;
@@ -114,6 +115,7 @@ describe('failure artifacts integration', () => {
         outputDirectory,
         screencast: recording,
         shouldCaptureScreenshot: true,
+        shouldCaptureState: false,
         transport,
         vaultPath: temporaryVault.path
       });
@@ -144,10 +146,127 @@ describe('failure artifacts integration', () => {
       outputDirectory,
       screencast: null,
       shouldCaptureScreenshot: true,
+      shouldCaptureState: false,
       transport: withoutCapture,
       vaultPath: temporaryVault.path
     });
     expect(result.screenshotPath).toBeNull();
     expect(result.problems).toEqual(['screenshot: the transport cannot capture screenshots']);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('writes the state dump: DOM, console, errors, notices, note, editor, tabs, layout and plugin data', async () => {
+    const transport = getTransport();
+    await startFailureStateRecorder({ transport, vaultPath: temporaryVault.path });
+
+    await evalInObsidian({
+      async callback({ app, lib, obsidianModule }): Promise<void> {
+        const dataDirectory = `${app.vault.configDir}/plugins/oit-state-probe`;
+        if (!await app.vault.adapter.exists(dataDirectory)) {
+          await app.vault.adapter.mkdir(dataDirectory);
+        }
+        await app.vault.adapter.write(`${dataDirectory}/data.json`, '{"probe":true}');
+
+        const file = await app.vault.create('state-probe.md', '---\nprobe: yes\n---\nprobe body\n');
+        await lib.waitUntil({
+          message: 'the probe note frontmatter to be parsed',
+          predicate: () => app.metadataCache.getFileCache(file)?.frontmatter !== undefined
+        });
+        await app.workspace.getLeaf(true).openFile(file);
+
+        document.body.createEl('input', { cls: 'oit-state-probe-input', value: 'typed value' });
+        document.body.createEl('input', { attr: { type: 'password' }, cls: 'oit-state-probe-password', value: 'secret-value' });
+
+        console.warn('oit state probe message', { answer: 42 });
+        new obsidianModule.Notice('oit state probe notice');
+        setTimeout(() => {
+          throw new Error('oit state probe runtime error');
+        }, 0);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises -- Left unhandled on purpose, for the recorder to see.
+        Promise.reject(new Error('oit state probe rejection'));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 200);
+        });
+      },
+      vaultPath: temporaryVault.path
+    });
+
+    try {
+      const result = await writeFailureArtifacts({
+        baseName: 'writes-state',
+        outputDirectory,
+        pluginId: 'oit-state-probe',
+        screencast: null,
+        shouldCaptureScreenshot: false,
+        transport,
+        vaultPath: temporaryVault.path
+      });
+
+      expect(result.problems).toEqual([]);
+      const stateDirectory = path.join(outputDirectory, 'writes-state-state');
+      expect(result.stateDirectory).toBe(stateDirectory);
+      const files = await readdir(stateDirectory);
+      expect(files).toHaveLength(11);
+      expect(files).toEqual(expect.arrayContaining([
+        'active-file.json',
+        'active-note-frontmatter.json',
+        'active-note.md',
+        'console-messages.json',
+        'dom.txt',
+        'editor.json',
+        'notices.json',
+        'oit-state-probe-data.json',
+        'runtime-errors.json',
+        'tabs.json',
+        'workspace.json'
+      ]));
+      expect(result.stateFileCount).toBe(files.length);
+
+      async function readState(fileName: string): Promise<string> {
+        return await readFile(path.join(stateDirectory, fileName), 'utf-8');
+      }
+
+      const dom = await readState('dom.txt');
+      expect(dom).toContain('typed value');
+      expect(dom).not.toContain('secret-value');
+      expect(dom).not.toContain('<script');
+
+      expect(await readState('console-messages.json')).toContain('oit state probe message');
+      const runtimeErrors = await readState('runtime-errors.json');
+      expect(runtimeErrors).toContain('oit state probe runtime error');
+      expect(runtimeErrors).toContain('oit state probe rejection');
+      expect(await readState('notices.json')).toContain('oit state probe notice');
+      expect(JSON.parse(await readState('active-file.json'))).toEqual({ activeFile: 'state-probe.md' });
+      expect(await readState('active-note.md')).toBe('---\nprobe: yes\n---\nprobe body\n');
+      expect(JSON.parse(await readState('active-note-frontmatter.json'))).toEqual({ frontmatter: { probe: 'yes' } });
+      expect(await readState('editor.json')).toContain('probe body');
+      expect(await readState('tabs.json')).toContain('state-probe');
+      expect(await readState('workspace.json')).toContain('"main"');
+      expect(await readState('oit-state-probe-data.json')).toBe('{"probe":true}');
+
+      // A new test starts with an empty recorder.
+      await startFailureStateRecorder({ transport, vaultPath: temporaryVault.path });
+      const afterReset = await writeFailureArtifacts({
+        baseName: 'after-reset',
+        outputDirectory,
+        pluginId: null,
+        screencast: null,
+        shouldCaptureScreenshot: false,
+        transport,
+        vaultPath: temporaryVault.path
+      });
+      expect(afterReset.problems).toEqual([]);
+      const resetMessages = await readFile(path.join(outputDirectory, 'after-reset-state', 'console-messages.json'), 'utf-8');
+      expect(resetMessages).not.toContain('oit state probe message');
+    } finally {
+      await evalInObsidian({
+        callback({ app }): void {
+          for (const element of document.body.querySelectorAll('.oit-state-probe-input, .oit-state-probe-password')) {
+            element.remove();
+          }
+          app.workspace.detachLeavesOfType('markdown');
+        },
+        vaultPath: temporaryVault.path
+      });
+    }
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 });

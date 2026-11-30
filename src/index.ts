@@ -130,6 +130,7 @@ export {
   DEFAULT_FAILURE_ARTIFACTS_DIRECTORY,
   FAILURE_SCREENCAST_FRAMES_ENVIRONMENT_VARIABLE_NAME,
   FAILURE_SCREENSHOT_ENVIRONMENT_VARIABLE_NAME,
+  FAILURE_STATE_ENVIRONMENT_VARIABLE_NAME,
   MAX_FAILURE_ARTIFACT_BASE_NAME_LENGTH,
   MAX_FAILURE_SCREENCAST_FRAME_COUNT,
   resolveFailureArtifactsSettings,
@@ -146,6 +147,37 @@ export {
   startFailureScreencast,
   writeFailureArtifacts
 } from './capture/failure-artifacts.ts';
+export type {
+  BuildFailureStateFilesParams,
+  FailureStateConsoleMessage,
+  FailureStateEditor,
+  FailureStateFile,
+  FailureStateNotice,
+  FailureStateNotices,
+  FailureStatePart,
+  FailureStatePartError,
+  FailureStatePartValue,
+  FailureStatePluginData,
+  FailureStateRead,
+  FailureStateRuntimeError
+} from './capture/failure-state-options.ts';
+export {
+  buildFailureStateDirectoryName,
+  buildFailureStateFiles,
+  buildPluginDataFileName,
+  FAILURE_STATE_FILE_NAMES,
+  MAX_FAILURE_STATE_RECORDED_ENTRY_COUNT,
+  readPluginUnderTestId
+} from './capture/failure-state-options.ts';
+export type {
+  ReadFailureStateParams,
+  StartFailureStateRecorderParams
+} from './capture/failure-state.ts';
+export {
+  FAILURE_STATE_RECORDER_START_TIMEOUT_IN_MILLISECONDS,
+  readFailureState,
+  startFailureStateRecorder
+} from './capture/failure-state.ts';
 export type {
   ComputeFitToCanvasParams,
   FitScreenshotToCanvasOptions,
