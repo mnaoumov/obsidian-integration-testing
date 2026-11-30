@@ -25,6 +25,12 @@ export const FAILURE_SCREENCAST_FRAMES_ENVIRONMENT_VARIABLE_NAME = 'OBSIDIAN_TES
 export const FAILURE_SCREENSHOT_ENVIRONMENT_VARIABLE_NAME = 'OBSIDIAN_TEST_FAILURE_SCREENSHOT';
 
 /**
+ * The environment variable that turns the failure state dump off for one run (`0`, `false` or `off`), over
+ * {@link FailureArtifactsTransportOptions.shouldCaptureFailureState}.
+ */
+export const FAILURE_STATE_ENVIRONMENT_VARIABLE_NAME = 'OBSIDIAN_TEST_FAILURE_STATE';
+
+/**
  * Where failure artifacts go when no directory is configured, relative to the project root.
  */
 export const DEFAULT_FAILURE_ARTIFACTS_DIRECTORY = path.join('dist', 'integration-test-failures');
@@ -81,6 +87,11 @@ export interface FailureArtifactsSettings {
    * Whether a screenshot is written.
    */
   readonly shouldCaptureScreenshot: boolean;
+
+  /**
+   * Whether the state dump (DOM, console, notices, active file, editor, tabs, layout, plugin data) is written.
+   */
+  readonly shouldCaptureState: boolean;
 }
 
 /**
@@ -115,6 +126,18 @@ export interface FailureArtifactsTransportOptions {
    * @default `true`
    */
   readonly shouldCaptureFailureScreenshot?: boolean;
+
+  /**
+   * Whether a failed test writes a dump of the window's state beside its screenshot: the DOM, the console messages,
+   * runtime errors and notices recorded while it ran, the active file and its frontmatter, the editor, the tabs,
+   * the workspace layout, and the plugin under test's `data.json`.
+   *
+   * The recorder behind the console, error and notice files is installed at the start of every test, at the cost
+   * of one evaluation per test. For one run, `OBSIDIAN_TEST_FAILURE_STATE=0` turns it off and takes precedence.
+   *
+   * @default `true`
+   */
+  readonly shouldCaptureFailureState?: boolean;
 }
 
 /**
@@ -244,10 +267,14 @@ export function buildScreencastFrameFileName(index: number): string {
 export function resolveFailureArtifactsSettings(params: ResolveFailureArtifactsSettingsParams): FailureArtifactsSettings {
   const { environment, options, projectRoot } = params;
 
-  const screenshotValue = environment[FAILURE_SCREENSHOT_ENVIRONMENT_VARIABLE_NAME]?.trim().toLowerCase();
-  const shouldCaptureScreenshot = screenshotValue === undefined || screenshotValue === ''
-    ? options?.shouldCaptureFailureScreenshot ?? true
-    : !['0', 'false', 'no', 'off'].includes(screenshotValue);
+  const shouldCaptureScreenshot = checkIsSwitchOn(
+    environment[FAILURE_SCREENSHOT_ENVIRONMENT_VARIABLE_NAME],
+    options?.shouldCaptureFailureScreenshot ?? true
+  );
+  const shouldCaptureState = checkIsSwitchOn(
+    environment[FAILURE_STATE_ENVIRONMENT_VARIABLE_NAME],
+    options?.shouldCaptureFailureState ?? true
+  );
 
   const framesValue = environment[FAILURE_SCREENCAST_FRAMES_ENVIRONMENT_VARIABLE_NAME]?.trim();
   const screencastFrameCount = framesValue === undefined || framesValue === ''
@@ -257,8 +284,16 @@ export function resolveFailureArtifactsSettings(params: ResolveFailureArtifactsS
   return {
     outputDirectory: path.resolve(projectRoot, options?.failureArtifactsDirectory ?? DEFAULT_FAILURE_ARTIFACTS_DIRECTORY),
     screencastFrameCount,
-    shouldCaptureScreenshot
+    shouldCaptureScreenshot,
+    shouldCaptureState
   };
+}
+
+function checkIsSwitchOn(environmentValue: string | undefined, isOnByDefault: boolean): boolean {
+  const value = environmentValue?.trim().toLowerCase();
+  return value === undefined || value === ''
+    ? isOnByDefault
+    : !['0', 'false', 'no', 'off'].includes(value);
 }
 
 function sanitizeFileNamePart(value: string): string {

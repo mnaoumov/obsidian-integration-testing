@@ -10,6 +10,7 @@ import {
   buildScreencastFrameFileName,
   FAILURE_SCREENCAST_FRAMES_ENVIRONMENT_VARIABLE_NAME,
   FAILURE_SCREENSHOT_ENVIRONMENT_VARIABLE_NAME,
+  FAILURE_STATE_ENVIRONMENT_VARIABLE_NAME,
   MAX_FAILURE_ARTIFACT_BASE_NAME_LENGTH,
   resolveFailureArtifactsSettings,
   ScreencastFrameRing
@@ -22,19 +23,26 @@ describe('resolveFailureArtifactsSettings', () => {
     expect(resolveFailureArtifactsSettings({ environment: {}, options: null, projectRoot: PROJECT_ROOT })).toEqual({
       outputDirectory: path.join(PROJECT_ROOT, 'dist', 'integration-test-failures'),
       screencastFrameCount: 0,
-      shouldCaptureScreenshot: true
+      shouldCaptureScreenshot: true,
+      shouldCaptureState: true
     });
   });
 
   it('reads the options', () => {
     expect(resolveFailureArtifactsSettings({
       environment: {},
-      options: { failureArtifactsDirectory: 'out', failureScreencastFrameCount: 30, shouldCaptureFailureScreenshot: false },
+      options: {
+        failureArtifactsDirectory: 'out',
+        failureScreencastFrameCount: 30,
+        shouldCaptureFailureScreenshot: false,
+        shouldCaptureFailureState: false
+      },
       projectRoot: PROJECT_ROOT
     })).toEqual({
       outputDirectory: path.join(PROJECT_ROOT, 'out'),
       screencastFrameCount: 30,
-      shouldCaptureScreenshot: false
+      shouldCaptureScreenshot: false,
+      shouldCaptureState: false
     });
   });
 
@@ -58,6 +66,23 @@ describe('resolveFailureArtifactsSettings', () => {
       projectRoot: PROJECT_ROOT
     });
     expect(settings.shouldCaptureScreenshot).toBe(true);
+  });
+
+  it('lets the environment turn the state dump off and on', () => {
+    expect(
+      resolveFailureArtifactsSettings({
+        environment: { [FAILURE_STATE_ENVIRONMENT_VARIABLE_NAME]: 'no' },
+        options: { shouldCaptureFailureState: true },
+        projectRoot: PROJECT_ROOT
+      }).shouldCaptureState
+    ).toBe(false);
+    expect(
+      resolveFailureArtifactsSettings({
+        environment: { [FAILURE_STATE_ENVIRONMENT_VARIABLE_NAME]: 'yes' },
+        options: { shouldCaptureFailureState: false },
+        projectRoot: PROJECT_ROOT
+      }).shouldCaptureState
+    ).toBe(true);
   });
 
   it('ignores empty environment values', () => {

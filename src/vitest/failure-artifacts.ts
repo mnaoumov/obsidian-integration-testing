@@ -2,7 +2,8 @@
  * @file
  *
  * Wires the failure artifacts to every test of a Vitest integration project: a screenshot of the Obsidian window
- * when a test fails and, when opted in, the most recent frames of a screencast that ran for the test.
+ * when a test fails, a dump of its state (with a console, error and notice recorder reset at the start of every
+ * test) and, when opted in, the most recent frames of a screencast that ran for the test.
  *
  * Registered by the per-worker `vitest-setup`. The screenshot only uses a transport the worker already has: a test
  * that failed before it ever reached Obsidian must not provision one, which on Android boots an emulator.
@@ -26,6 +27,7 @@ import {
   startFailureScreencast,
   writeFailureArtifacts
 } from '../capture/failure-artifacts.ts';
+import { startFailureStateRecorder } from '../capture/failure-state.ts';
 import { errorToString } from '../error-to-string.ts';
 import { log } from '../log.ts';
 import {
@@ -58,8 +60,16 @@ export function registerFailureArtifactHooks(): void {
       options: getTransportOptions(),
       projectRoot: process.cwd()
     });
-    if (!settings.shouldCaptureScreenshot && settings.screencastFrameCount === 0) {
+    if (!settings.shouldCaptureScreenshot && !settings.shouldCaptureState && settings.screencastFrameCount === 0) {
       return;
+    }
+
+    if (settings.shouldCaptureState) {
+      // Only through a window this worker already has: a test must not provision a transport for the recorder.
+      const target = resolveCaptureTarget();
+      if (target !== null) {
+        await startFailureStateRecorder({ transport: target.transport, vaultPath: target.vaultPath });
+      }
     }
 
     const screencast = settings.screencastFrameCount > 0
@@ -82,6 +92,7 @@ export function registerFailureArtifactHooks(): void {
         outputDirectory: settings.outputDirectory,
         screencast,
         shouldCaptureScreenshot: settings.shouldCaptureScreenshot,
+        shouldCaptureState: settings.shouldCaptureState,
         transport: target.transport,
         vaultPath: target.vaultPath
       });
