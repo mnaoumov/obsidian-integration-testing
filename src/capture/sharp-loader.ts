@@ -42,9 +42,26 @@ export interface SharpCreateSpec {
 }
 
 /**
+ * A rectangle `sharp`'s `extract` cuts out, in image pixels.
+ */
+export interface SharpExtractRegion {
+  readonly height: number;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+}
+
+/**
  * The `sharp` entry point the image helpers use.
  */
-export type SharpFactory = (input: Uint8Array) => SharpInstance;
+export type SharpFactory = (input: Uint8Array, options?: SharpInputOptions) => SharpInstance;
+
+/**
+ * The input options the image helpers pass: raw pixels need their geometry.
+ */
+export interface SharpInputOptions {
+  readonly raw: SharpRawInfo;
+}
 
 /**
  * One `sharp` pipeline.
@@ -53,6 +70,7 @@ export interface SharpInstance {
   readonly blur: (this: void, sigma: number) => SharpInstance;
   readonly composite: (this: void, layers: SharpCompositeLayer[]) => SharpInstance;
   readonly ensureAlpha: (this: void) => SharpInstance;
+  readonly extract: (this: void, region: SharpExtractRegion) => SharpInstance;
   readonly metadata: (this: void) => Promise<SharpMetadata>;
   readonly png: (this: void) => SharpInstance;
   readonly raw: (this: void) => SharpInstance;
