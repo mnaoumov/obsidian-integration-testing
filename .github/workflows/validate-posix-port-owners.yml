@@ -24,6 +24,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # A run takes under a minute. The bound turns a runner that stalls after it
+    # is assigned into a named timeout rather than an unexplained cancel. It does
+    # not count time in the queue, which GitHub bounds by itself.
+    timeout-minutes: 10
     env:
       HUSKY: '0'
     steps:
