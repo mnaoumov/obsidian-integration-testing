@@ -240,6 +240,43 @@ export type {
 } from './capture/pin-window-focus.ts';
 export { pinWindowFocus } from './capture/pin-window-focus.ts';
 export type {
+  BaselineArtifactPaths,
+  BaselineComparisonOptions,
+  BuildBaselineMismatchMessageParams,
+  CheckIsBaselineUpdateEnabledParams,
+  CropRegion,
+  DiffScreenshotsParams,
+  ElementBox,
+  ResolveElementCropRegionParams,
+  ScreenshotBaselineMismatchErrorConstructorParams,
+  ScreenshotDiffMatch,
+  ScreenshotDiffSizeMismatch,
+  ScreenshotDiffVerdict
+} from './capture/screenshot-baseline-options.ts';
+export {
+  buildBaselineMismatchMessage,
+  buildMissingBaselineMessage,
+  checkIsBaselineUpdateEnabled,
+  DEFAULT_BASELINE_CHANNEL_TOLERANCE,
+  DEFAULT_BASELINE_MAX_DIFFERING_PIXELS,
+  diffScreenshots,
+  resolveBaselineArtifactPaths,
+  resolveBaselineComparisonOptions,
+  resolveElementCropRegion,
+  ScreenshotBaselineMismatchError,
+  UPDATE_BASELINES_ENVIRONMENT_VARIABLE
+} from './capture/screenshot-baseline-options.ts';
+export type {
+  AssertObsidianScreenshotMatchesBaselineParams,
+  CompareScreenshotWithBaselineParams,
+  CompareScreenshotWithBaselineSharedOptions,
+  ScreenshotBaselineResult
+} from './capture/screenshot-baseline.ts';
+export {
+  assertObsidianScreenshotMatchesBaseline,
+  compareScreenshotWithBaseline
+} from './capture/screenshot-baseline.ts';
+export type {
   PageNotSettledErrorConstructorParams,
   PageSettleState,
   SettleOptions
