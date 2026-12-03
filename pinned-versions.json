@@ -12,14 +12,6 @@
     "never reports that the advisory it answers is gone and the override with it. Same shape as",
     "obsidian-test-mocks/pinned-versions.json.",
     "",
-    "Known and NOT overridden (2026-11-28): GHSA-g3hv-75wg-m249 (moderate), minimatch denial of service through glob-part amplification, on the",
-    "root minimatch 10.2.6 that typedoc 0.28.20 (the newest release) declares as ^10.2.5. typedoc calls Minimatch#set",
-    "with matchOne, which minimatch 11 removed, so a forced override breaks the docs build. It is reached only through",
-    "typedoc-plugin-mdn-links (direct here, and under @mnaoumov/typescript-dev-toolkit), and that is all 4 moderate",
-    "findings `npm audit` reports. Exposure: typedoc globs this repo's own sources while generating the API reference,",
-    "never untrusted input, and it never ships. Every other minimatch consumer is scoped onto 11 by the eslint-plugin-",
-    "import-x, eslint-plugin-tsdoc and test-exclude entries below, and glob 10 and 13 are replaced by the glob entry.",
-    "The upstream fix is TypeStrong/typedoc#3151; drop this note once typedoc takes minimatch 11.",
     "The deepmerge GHSA-gcqx-w48m-w2h4 note that stood here is gone: `npm audit` stopped reporting it on 2026-11-28."
   ],
   "pins": {
@@ -44,16 +36,9 @@
       "expect": "^7.0.3",
       "manualCheck": "The check reads the range @wdio/utils declares, not a version, because that range is what forces the override. When it moves to ^8 or later the override and this entry can both go. Before lifting it, re-run the deepmergeCustom probe rather than trusting the range alone: @wdio/config passes a handler that reads `meta.key`, and that is precisely the API 8.0.0 renamed, so a regression there would be silent rather than a crash."
     },
-    "eslint-plugin-import-x": {
-      "section": "overrides",
-      "why": "A nested override, { \"minimatch\": \"^11.0.5\" }, so eslint-plugin-import-x, whose range ^9.0.3 || ^10.1.2 || ^11.0.1 otherwise dedupes onto the root minimatch 10 typedoc holds, takes a patched copy for GHSA-g3hv-75wg-m249. It calls only the named minimatch(), which minimatch 11 keeps. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
-      "check": "node -e \"process.stdout.write(String(require('node:fs').existsSync('node_modules/typedoc')))\"",
-      "expect": "true",
-      "manualCheck": "Remove the override once typedoc takes minimatch 11 and the root minimatch is 11, then reinstall and rerun npm audit and npm run lint."
-    },
     "eslint-plugin-tsdoc": {
       "section": "overrides",
-      "why": "A nested override, { \"minimatch\": \"^11.0.5\" }, clearing GHSA-g3hv-75wg-m249 (minimatch <11.0.1) for the copy under eslint-plugin-tsdoc alone. eslint-plugin-tsdoc 0.5.4 pins @typescript-eslint/utils ~8.56.0, whose typescript-estree 8.56.1 keeps minimatch 10 and calls only minimatch(filePath, pattern, { dot: true }), which minimatch 11 keeps. Scoped rather than global because typedoc 0.28.20 calls Minimatch#set with matchOne, which minimatch 11 removed. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
+      "why": "A nested override, { \"minimatch\": \"^11.0.8\" }, clearing GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch <11.0.8) for the copy under eslint-plugin-tsdoc alone. eslint-plugin-tsdoc 0.5.4 pins @typescript-eslint/utils ~8.56.0, whose typescript-estree 8.56.1 keeps minimatch 10 and calls only minimatch(filePath, pattern, { dot: true }), which minimatch 11 keeps. Scoped rather than global because other packages in the tree need minimatch 3 or 5, which the advisories do not cover. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
       "check": "node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/eslint-plugin-tsdoc/package.json','utf8')).dependencies['@typescript-eslint/utils'])\"",
       "expect": "~8.56.0",
       "manualCheck": "Remove the override when eslint-plugin-tsdoc moves to a typescript-eslint that takes minimatch 11, then reinstall and rerun npm audit and npm run lint."
@@ -101,10 +86,17 @@
     },
     "test-exclude": {
       "section": "overrides",
-      "why": "A nested override, { \"minimatch\": \"^11.0.5\" }, clearing GHSA-g3hv-75wg-m249 for test-exclude 7 (through jest's babel-plugin-istanbul), which declares minimatch ^10.2.2 and calls only minimatch(), which minimatch 11 keeps. Scoped for typedoc's reason (see eslint-plugin-tsdoc). Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
+      "why": "A nested override, { \"minimatch\": \"^11.0.8\" }, clearing GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch <11.0.8) for test-exclude 7 (through jest's babel-plugin-istanbul), which declares minimatch ^10.2.2 and calls only minimatch(), which minimatch 11 keeps. Scoped for the reason given under eslint-plugin-tsdoc. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
       "check": "node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/test-exclude/package.json','utf8')).dependencies['minimatch'])\"",
       "expect": "^10.2.2",
       "manualCheck": "Remove the override when test-exclude admits minimatch >=11.0.1, then reinstall and rerun npm audit and npm run test:jest."
+    },
+    "typedoc": {
+      "section": "overrides",
+      "why": "A nested override, { \"minimatch\": \"^11.0.8\" }, clearing GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch <11.0.8) for typedoc, which declares minimatch ^10.2.5. typedoc 0.28 itself does not run on minimatch 11 (it calls Minimatch#set with matchOne, which 11 removed), but nothing here runs it: it is installed only as the peer of typedoc-plugin-mdn-links, whose data/web-api.json the docs site reads by path. A repository that runs typedoc must not copy this override. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",
+      "check": "node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/typedoc/package.json','utf8')).dependencies['minimatch'])\"",
+      "expect": "^10.2.5",
+      "manualCheck": "Remove the override once typedoc takes minimatch 11 (TypeStrong/typedoc#3150), then reinstall and rerun npm audit and npm run docs:build."
     },
     "typescript": {
       "section": "devDependencies",
