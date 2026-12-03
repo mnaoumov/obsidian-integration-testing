@@ -196,11 +196,8 @@
     "@sinonjs/fake-timers": "13.0.5",
     "deepmerge-ts": "^8.0.2",
     "eslint-plugin-import": "$eslint-plugin-import-x",
-    "eslint-plugin-import-x": {
-      "minimatch": "^11.0.5"
-    },
     "eslint-plugin-tsdoc": {
-      "minimatch": "^11.0.5"
+      "minimatch": "^11.0.8"
     },
     "fflate": "^0.8.3",
     "glob": "^14.0.6",
@@ -209,9 +206,12 @@
     "lodash": "4.18.1",
     "postcss-nested": "^9.0.1",
     "test-exclude": {
-      "minimatch": "^11.0.5"
+      "minimatch": "^11.0.8"
     },
     "type-fest": "$type-fest",
+    "typedoc": {
+      "minimatch": "^11.0.8"
+    },
     "typescript": "$typescript",
     "vite": "$vite"
   },
