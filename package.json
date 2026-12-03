@@ -229,7 +229,7 @@
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@eslint/config-helpers": "^0.7.0",
     "@eslint/js": "^10.0.1",
-    "@mnaoumov/typescript-dev-toolkit": "^11.1.1",
+    "@mnaoumov/typescript-dev-toolkit": "^13.0.0",
     "@mnaoumov/typescript-lib": "^4.1.0",
     "@obsidian-typings/obsidian-public-latest": "^6.64.0",
     "@resvg/resvg-js": "^2.6.2",
