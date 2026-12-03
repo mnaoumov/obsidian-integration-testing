@@ -327,7 +327,6 @@ function getImportXConfigs(): Linter.Config[] {
         'import-x/consistent-type-specifier-style': 'error',
         'import-x/extensions': ['error', 'ignorePackages'],
         'import-x/first': 'error',
-        'import-x/imports-first': 'error',
         'import-x/newline-after-import': 'error',
         'import-x/no-absolute-path': 'error',
         'import-x/no-amd': 'error',
@@ -620,60 +619,66 @@ function getPerfectionistConfigs(): Linter.Config[] {
   }]);
 }
 
+// The dprint formatter owns layout. Only the rules dprint cannot express are on here.
 function getStylisticConfigs(): Linter.Config[] {
   return defineConfig([
     {
-      extends: [
-        stylistic.configs.recommended,
-        stylistic.configs.customize({
-          arrowParens: true,
-          braceStyle: '1tbs',
-          commaDangle: 'never',
-          semi: true
-        })
-      ],
       files: allFiles,
+      plugins: {
+        '@stylistic': stylistic
+      },
       rules: {
-        // `customize({ arrowParens: true })` adds `requireForBlockBody`, an option only `as-needed` reads.
+        // The dprint `arrowFunction.useParentheses` default, `maintain`, keeps `x => x`.
         '@stylistic/arrow-parens': ['error', 'always'],
-        '@stylistic/generator-star-spacing': 'off',
-        '@stylistic/indent': 'off',
-        '@stylistic/indent-binary-ops': 'off',
-        '@stylistic/jsx-one-expression-per-line': 'off',
-        /*
-         * New in the @stylistic 6 presets, and it fights dprint: it removes the line break dprint puts before the
-         * closing `)` of a multi-line call (`expect(() =>\n  ...\n).toThrow`), and the next format puts it back,
-         * so `lint:fix` and `format` never converge. dprint owns layout here.
-         */
-        '@stylistic/list-style': 'off',
-        '@stylistic/no-extra-semi': 'error',
-        '@stylistic/object-curly-newline': [
+        // The dprint formatter keeps blank lines as written and never inserts one.
+        '@stylistic/lines-between-class-members': [
           'error',
+          'always',
           {
-            ExportDeclaration: {
-              minProperties: 2,
-              multiline: true
-            },
-            ImportDeclaration: {
-              minProperties: 2,
-              multiline: true
-            }
+            exceptAfterOverload: true,
+            exceptAfterSingleLine: true
           }
         ],
-        '@stylistic/operator-linebreak': [
+        // The dprint formatter keeps a numeric literal's text, so `.5` and `2.` stay.
+        '@stylistic/no-floating-decimal': 'error',
+        // Not layout: it asks for parentheses that change how the expression reads, which dprint never adds.
+        '@stylistic/no-mixed-operators': [
           'error',
-          'before',
           {
-            overrides: {
-              '=': 'after'
-            }
+            allowSamePrecedence: true,
+            groups: [
+              ['==', '!=', '===', '!==', '>', '>=', '<', '<='],
+              ['&&', '||'],
+              ['in', 'instanceof']
+            ]
           }
         ],
+        // The dprint formatter replaces tab indentation but leaves a tab inside a comment.
+        '@stylistic/no-tabs': 'error',
+        // The dprint `quoteProps` default is `preserve`.
+        '@stylistic/quote-props': ['error', 'consistent-as-needed'],
+        // The dprint `quoteStyle` covers string literals only, and leaves a template literal with no substitution.
         '@stylistic/quotes': [
           'error',
           'single',
           {
             allowTemplateLiterals: 'never'
+          }
+        ],
+        // The dprint formatter adds the space after `//` but not after `/*` or before `*/`.
+        '@stylistic/spaced-comment': [
+          'error',
+          'always',
+          {
+            block: {
+              balanced: true,
+              exceptions: ['*'],
+              markers: ['!']
+            },
+            line: {
+              exceptions: ['/', '#'],
+              markers: ['/']
+            }
           }
         ]
       }
