@@ -120,10 +120,17 @@ jobs:
 
       # No NODE_AUTH_TOKEN: npm detects the Actions OIDC environment and exchanges the id-token itself. The `./`
       # prefix is load-bearing: without it npm reads `package/<name>.tgz` as the GitHub shorthand `<owner>/<repo>`.
+      # npm refuses to publish a version twice, so a version already on npm is skipped: a re-run, or a dispatch that only
+      # checks this workflow, ends green. A failed lookup counts as not published, so `npm publish` has the last word.
       - name: Publish
         env:
           DIST_TAG: ${{ needs.build.outputs.dist-tag }}
         run: |
           for tarball in package/*.tgz; do
+            spec="$(tar -xzOf "$tarball" package/package.json | node --print 'const { name, version } = JSON.parse(require("fs").readFileSync(0, "utf8")); name + "@" + version')"
+            if [ -n "$(npm view "$spec" version 2> /dev/null)" ]; then
+              echo "::notice::$spec is already on npm; nothing to publish."
+              continue
+            fi
             npm publish "./$tarball" --tag "$DIST_TAG" --provenance
           done
