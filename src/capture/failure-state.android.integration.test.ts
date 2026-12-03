@@ -63,8 +63,8 @@ let outputDirectory = '';
 
 /*
  * The probe plugin throws from its own code. An error thrown from the test's own closure is muted on Android: the
- * closure runs as a WebDriver Execute Script, whose script Chromium treats as cross-origin, so the page's rror event
- * carries only Script error. and no rror object. A plugin's code is the page's own, which is the case that matters.
+ * closure runs as a WebDriver Execute Script, whose script Chromium treats as cross-origin, so the page's `error` event
+ * carries only `Script error.` and no `error` object. A plugin's code is the page's own, which is the case that matters.
  */
 const PROBE_PLUGIN_MAIN = `const { Plugin } = require('obsidian');
 class P extends Plugin {
