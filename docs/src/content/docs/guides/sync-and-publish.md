@@ -14,7 +14,7 @@ import { connectToCdp } from 'obsidian-integration-testing';
 
 await using connection = await connectToCdp({
   persistentUserDataDirectory: 'F:\\ObsidianProfiles\\research',
-  vault: 'F:\\dev\\ObsidianVaults\\Research'
+  vault: 'F:\\dev\\@obsidian-vaults\\research'
 });
 ```
 
