@@ -77,7 +77,9 @@ const INSTANCE_DEATH_TEST_FILE = 'src/desktop/owned-instance/owned-instance-deat
 // The composition helpers drive global focus, so this file runs in the serial desktop project, and on
 // Android with the other Android files (L88).
 const IME_COMPOSITION_TEST_FILE = 'src/namespace/ime-composition.integration.test.ts';
-const ANDROID_TEST_FILES = [
+// Runs in the default desktop project AND on Android, so it is kept out of the desktop exclude list (L101).
+const VAULT_CONFIG_OVERRIDE_TEST_FILE = 'src/vault/vault-config-override.integration.test.ts';
+const ANDROID_ONLY_TEST_FILES = [
   'src/android/mobile-vault-startup.android.integration.test.ts',
   'src/android/mobile-trusted-input.android.integration.test.ts',
   'src/eval/eval-cap.android.integration.test.ts',
@@ -89,6 +91,7 @@ const ANDROID_TEST_FILES = [
   'src/capture/failure-state.android.integration.test.ts',
   IME_COMPOSITION_TEST_FILE
 ];
+const ANDROID_TEST_FILES = [...ANDROID_ONLY_TEST_FILES, VAULT_CONFIG_OVERRIDE_TEST_FILE];
 
 // Its desktop counterpart runs serially for the reason L11 gives consumers: trusted input targets the
 // single shared window's GLOBAL focus and pointer, so pointer-dependent files cannot run against each
@@ -179,7 +182,7 @@ export const config = defineConfig({
             CONFIG_DIRECTORY_OVERRIDE_TEST_FILE,
             FAILED_SETUP_TEST_FILE,
             INSTANCE_DEATH_TEST_FILE,
-            ...ANDROID_TEST_FILES,
+            ...ANDROID_ONLY_TEST_FILES,
             DESKTOP_TRUSTED_INPUT_TEST_FILE
           ],
           include: [INTEGRATION_TEST_FILES],
