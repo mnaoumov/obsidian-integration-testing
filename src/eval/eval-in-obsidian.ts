@@ -615,6 +615,14 @@ export interface Lib {
   readonly getInMemoryClipboard: (this: void, options?: GetInMemoryClipboardOptions) => InMemoryClipboard | null;
 
   /**
+   * Returns the vault config override {@link Lib.useVaultConfig} installed, so
+   * a later evaluation can restore it or read it.
+   *
+   * @returns The installed override, or `null` when none is installed.
+   */
+  readonly getVaultConfigOverride: (this: void) => null | VaultConfigOverride;
+
+  /**
    * Moves the mouse pointer to the center of an element using **trusted**
    * Electron pointer input, then polls until the element actually matches
    * `:hover`.
@@ -828,6 +836,40 @@ export interface Lib {
   readonly useInMemoryClipboard: (this: void, options?: UseInMemoryClipboardOptions) => InMemoryClipboard;
 
   /**
+   * Sets vault config values (`app.vault.setConfig`) until the returned
+   * override's `restore()` (or `[Symbol.asyncDispose]`) runs, safe from a late
+   * `vault.reloadConfig`.
+   *
+   * A bare `setConfig` can be undone. Obsidian saves it to `app.json` about
+   * 1 s later, the file watcher then queues `vault.reloadConfig` (debounced by
+   * 500 ms), and on a slow device that reload can read a value saved earlier
+   * and overwrite the one set since. So this helper:
+   *
+   * 1. holds `vault.reloadConfig` off: it cancels a reload the debouncer has
+   *    already queued, then shadows it with a function that does nothing,
+   *    counting the calls in {@link VaultConfigOverride.heldReloadCount};
+   * 2. records whether the vault carried each key, and its value;
+   * 3. sets the values and awaits `vault.saveConfig()`, so the disk matches,
+   *    and drops the debounced save `setConfig` queued.
+   *
+   * `restore()` puts each key back (deleting one the vault did not carry),
+   * awaits `vault.saveConfig()`, and only then puts `reloadConfig` back, so a
+   * reload let through later finds nothing on disk newer than memory. A config
+   * change made on disk by something else while the override is installed is
+   * not read until the next reload after `restore()`.
+   *
+   * The override stays installed across evaluations: keep it on a
+   * {@link ContextId}'s `context`, or read it back with
+   * {@link Lib.getVaultConfigOverride}, and restore it in a `finally` or an
+   * `afterEach`. Installing a second one restores the first. For a flow inside
+   * one evaluation, {@link Lib.withVaultConfig} does the restore itself.
+   *
+   * @param params - The config values to set.
+   * @returns The installed override.
+   */
+  readonly useVaultConfig: (this: void, params: UseVaultConfigParams) => Promise<VaultConfigOverride>;
+
+  /**
    * Polls a predicate until it becomes truthy, or rejects once a bounded
    * timeout elapses.
    *
@@ -850,6 +892,16 @@ export interface Lib {
    * @returns A {@link Promise} that resolves once the predicate is truthy.
    */
   readonly waitUntil: (this: void, params: WaitUntilParams) => Promise<void>;
+
+  /**
+   * Runs a callback with vault config values set by {@link Lib.useVaultConfig},
+   * and restores them afterwards, whether the callback returned or threw.
+   *
+   * @typeParam T - The callback's result type.
+   * @param params - The config values to set and the callback to run.
+   * @returns The callback's result.
+   */
+  readonly withVaultConfig: <T>(this: void, params: WithVaultConfigParams<T>) => Promise<T>;
 }
 
 /**
@@ -1063,6 +1115,46 @@ export interface UseInMemoryClipboardOptions {
 }
 
 /**
+ * Parameters for {@link Lib.useVaultConfig}.
+ */
+export interface UseVaultConfigParams {
+  /**
+   * The config values to set, keyed by `app.vault.setConfig` key, such as
+   * `{ spellcheck: true }`. A value of `undefined` deletes the key, which
+   * puts Obsidian's default back.
+   */
+  readonly values: Readonly<GenericObject>;
+}
+
+/**
+ * Vault config values installed by {@link Lib.useVaultConfig}.
+ *
+ * `[Symbol.asyncDispose]` runs {@link VaultConfigOverride.restore}. It is set
+ * only where the renderer has `Symbol.asyncDispose` (Chromium 134 and later,
+ * so Electron 35 and later), and a bundler that lowers `await using` puts its
+ * helper outside the serialized callback, so prefer `try`/`finally` inside an
+ * `evalInObsidian` callback.
+ */
+export interface VaultConfigOverride extends AsyncDisposable {
+  /**
+   * How many calls to `vault.reloadConfig` were held off so far.
+   */
+  readonly heldReloadCount: number;
+
+  /**
+   * Puts the vault's config values back, saves them, and lets
+   * `vault.reloadConfig` through again. Calling it again returns the same
+   * promise.
+   */
+  readonly restore: (this: void) => Promise<void>;
+
+  /**
+   * The values that were set.
+   */
+  readonly values: Readonly<GenericObject>;
+}
+
+/**
  * Parameters for {@link Lib.waitUntil}.
  */
 export interface WaitUntilParams {
@@ -1094,6 +1186,20 @@ export interface WaitUntilParams {
    * @default `5000`
    */
   readonly timeoutInMilliseconds?: number;
+}
+
+/**
+ * Parameters for {@link Lib.withVaultConfig}.
+ *
+ * @typeParam T - The callback's result type.
+ */
+export interface WithVaultConfigParams<T> extends UseVaultConfigParams {
+  /**
+   * What to run while the values are set.
+   *
+   * @returns The result {@link Lib.withVaultConfig} resolves to.
+   */
+  readonly callback: (this: void) => Promise<T> | T;
 }
 
 /**

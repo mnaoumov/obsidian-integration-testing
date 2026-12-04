@@ -1,6 +1,6 @@
 ---
 title: The `lib` bag
-description: Share your own helpers with serialized callbacks, write notes that actually reach disk, and open a settings tab that renders.
+description: Share your own helpers with serialized callbacks, write notes that actually reach disk, open a settings tab that renders, and set vault config a late reload cannot undo.
 sidebar:
     order: 3
 ---
@@ -129,6 +129,58 @@ expect(copied).toBe('[[Note]]');
 The clipboard stays installed across evaluations, so a test can install it in one callback, trigger the copy in another, and read it in a third with `lib.getInMemoryClipboard()`, which returns `null` once nothing is installed. Restore it in a `finally` or an `afterEach`: an installed clipboard answers every later test in that window. Installing a second one restores the first.
 
 The clipboard is also `Disposable` where the renderer has `Symbol.dispose` (Electron 35, Chromium 134, and later). Prefer `try`/`finally` inside a callback all the same: a bundler that lowers `using` puts its helper at the top of the test module, outside the callback, and a serialized callback cannot reach it.
+
+## `useVaultConfig` — vault settings a late reload cannot undo
+
+**Use `lib.useVaultConfig({ values })` or `lib.withVaultConfig({ values, callback })` instead of a bare `app.vault.setConfig` in a test.** A bare `setConfig` can be undone a second later. Obsidian saves the change to `app.json` through a 1 s debounce, its file watcher sees the write and calls `vault.reloadConfig`, a 500 ms debouncer, and on a slow device that reload can read a value saved earlier and overwrite the one the test has set since. A plugin's Android suite failed this way twice in a row.
+
+`useVaultConfig`:
+
+1. holds `vault.reloadConfig` off: it cancels a reload already queued, then replaces it with a function that does nothing;
+2. records whether the vault had each key, and its value;
+3. sets the values and saves them to `app.json` at once.
+
+`restore()` puts each key back (it deletes a key the vault did not have, so Obsidian's default applies again), saves, and only then lets `reloadConfig` through again, so a later reload finds nothing on disk newer than what is in memory. A change made to `app.json` by another program while the override is installed is not read until the next reload after `restore()`.
+
+For a flow inside one callback, `withVaultConfig` restores by itself, even when the callback throws:
+
+```ts
+const spellcheck = await evalInObsidian({
+  callback: ({ app, lib: { withVaultConfig } }) =>
+    withVaultConfig({
+      callback: async () => {
+        await app.commands.executeCommandById('my-plugin:open-picker');
+        return document.querySelector('.prompt-input')?.getAttribute('spellcheck') ?? null;
+      },
+      values: { spellcheck: true }
+    })
+});
+```
+
+A flow spread over several `evalInObsidian` calls keeps the override on a `ContextId`, and restores it in a Node `finally`:
+
+```ts
+const contextId = new ContextId<{ override?: VaultConfigOverride }>();
+try {
+  await evalInObsidian({
+    callback: async ({ context, lib: { useVaultConfig } }) => {
+      context.override = await useVaultConfig({ values: { spellcheck: true } });
+    },
+    contextId
+  });
+  // ... more evaluations, each well inside the per-eval cap ...
+} finally {
+  await evalInObsidian({
+    callback: async ({ context }) => {
+      await context.override?.restore();
+    },
+    contextId
+  });
+  await contextId.dispose();
+}
+```
+
+`lib.getVaultConfigOverride()` returns the installed override, or `null`, so an `afterEach` can restore one a failed test left behind. Installing a second override restores the first. `heldReloadCount` says how many reloads were held off. The override is also `AsyncDisposable` where the renderer has `Symbol.asyncDispose`; prefer `try`/`finally` inside a callback for the reason given for the clipboard above.
 
 ## Related
 

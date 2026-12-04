@@ -29,7 +29,10 @@ import type {
   TypeIntoEditorParams,
   UnhoverElementParams,
   UseInMemoryClipboardOptions,
-  WaitUntilParams
+  UseVaultConfigParams,
+  VaultConfigOverride,
+  WaitUntilParams,
+  WithVaultConfigParams
 } from '../eval/eval-in-obsidian.ts';
 import type { GenerateFunctionCallParams } from '../eval/generate-function-call.ts';
 import type {
@@ -420,7 +423,29 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     readonly writtenTexts: string[];
   }
 
-  // A method the in-memory clipboard shadowed, and the own property that was there before, if any.
+  // The vault config members `useVaultConfig` reaches.
+  interface VaultConfigLike {
+    readonly config: Record<string, unknown>;
+    readonly reloadConfig: VaultConfigDebouncerLike;
+    readonly requestSaveConfig: VaultConfigDebouncerLike;
+    readonly saveConfig: () => Promise<void>;
+    readonly setConfig: (key: string, value: unknown) => void;
+  }
+
+  // `vault.reloadConfig` and `vault.requestSaveConfig`: debounced functions on current Obsidian, so they may carry
+  // `cancel`.
+  interface VaultConfigDebouncerLike {
+    readonly cancel?: () => void;
+  }
+
+  // The window property the installed vault config override is kept on.
+  interface VaultConfigOverrideHolder {
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: the installed override is set and deleted here.
+    __obsidianIntegrationTestingVaultConfigOverride?: VaultConfigOverride;
+  }
+
+  // A method the in-memory clipboard (or the vault config override) shadowed, and the own property that
+  // Was there before, if any.
   interface SavedClipboardMethod {
     readonly descriptor: PropertyDescriptor | undefined;
     readonly name: string;
@@ -614,6 +639,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         createNote,
         dragMouse,
         getInMemoryClipboard,
+        getVaultConfigOverride,
         hoverElement,
         moveMouse,
         openSettingsTab,
@@ -622,7 +648,9 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         typeIntoEditor,
         unhoverElement,
         useInMemoryClipboard,
-        waitUntil
+        useVaultConfig,
+        waitUntil,
+        withVaultConfig
       };
       for (const resolveLib of this.libResolvers) {
         Object.assign(lib, resolveLib());
@@ -1912,6 +1940,115 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- Removing the shadowing own property puts the prototype's method back.
         delete (savedMethod.target as Record<string, unknown>)[savedMethod.name];
       }
+    }
+  }
+
+  function getVaultConfigOverrideHolder(): VaultConfigOverrideHolder {
+    // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the holder property is our internal Window augmentation, kept local so it does not leak into consumer types.
+    return globalThis as unknown as VaultConfigOverrideHolder;
+  }
+
+  function getVaultConfigOverride(): null | VaultConfigOverride {
+    return getVaultConfigOverrideHolder().__obsidianIntegrationTestingVaultConfigOverride ?? null;
+  }
+
+  async function useVaultConfig(vaultConfigParams: UseVaultConfigParams): Promise<VaultConfigOverride> {
+    const holderWindow = getVaultConfigOverrideHolder();
+
+    // An override a failed test left installed must not stack under a new one, where the new one would
+    // Record the old one's values as the ones to put back.
+    await holderWindow.__obsidianIntegrationTestingVaultConfigOverride?.restore();
+
+    // eslint-disable-next-line no-restricted-syntax -- Approved double cast: probe the vault's config members through a local view.
+    const vault = ns.app.vault as unknown as VaultConfigLike;
+    // Obsidian's `reloadConfig` is a debouncer (500 ms) the vault holds as an own property. A reload it
+    // Already queued would still run after the replacement below, so it is dropped first.
+    vault.reloadConfig.cancel?.();
+    let heldReloadCount = 0;
+    const savedReloadConfig = replaceMethods(vault, {
+      reloadConfig(): Promise<void> {
+        heldReloadCount++;
+        // eslint-disable-next-line typescript-dev-toolkit/prefer-noop-async -- This closure is serialized and cannot import `noopAsync`.
+        return Promise.resolve();
+      }
+    });
+    if (savedReloadConfig === null) {
+      throw new Error('useVaultConfig: `vault.reloadConfig` could not be replaced.');
+    }
+
+    const values = { ...vaultConfigParams.values };
+    // `app.vault.config` holds only the keys changed from Obsidian's defaults, so a key it lacks is
+    // Restored by deleting it, not by writing `getConfig`'s default (L48).
+    const savedEntries = Object.keys(values).map((key) => ({
+      // eslint-disable-next-line prefer-object-has-own -- `Object.hasOwn` is ES2022; this bootstrap must parse on Chromium 80 (L26).
+      isPresent: Object.prototype.hasOwnProperty.call(vault.config, key),
+      key,
+      value: vault.config[key]
+    }));
+
+    let restorePromise: null | Promise<void> = null;
+    function restore(): Promise<void> {
+      // Not `??=`: this bootstrap must parse on Chromium 80 (Obsidian 0.6.x, L26).
+      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- See the line above.
+      if (restorePromise === null) {
+        restorePromise = restoreValues();
+      }
+      return restorePromise;
+    }
+
+    async function restoreValues(): Promise<void> {
+      try {
+        for (const savedEntry of savedEntries) {
+          vault.setConfig(savedEntry.key, savedEntry.isPresent ? savedEntry.value : undefined);
+        }
+        // Saved before `reloadConfig` is let through, so a reload that runs later finds nothing on disk
+        // Newer than memory. The debounced save `setConfig` queued would write the same, so it is dropped.
+        await vault.saveConfig();
+        vault.requestSaveConfig.cancel?.();
+      } finally {
+        restoreMethods(savedReloadConfig ?? []);
+        if (holderWindow.__obsidianIntegrationTestingVaultConfigOverride === override) {
+          delete holderWindow.__obsidianIntegrationTestingVaultConfigOverride;
+        }
+      }
+    }
+
+    const overrideBase = {
+      get heldReloadCount(): number {
+        return heldReloadCount;
+      },
+      restore,
+      values
+    };
+    // `Symbol.asyncDispose` is missing on the Chromium of Obsidian before Electron 35, so it is set only where it exists.
+    if (typeof Symbol.asyncDispose === 'symbol') {
+      Object.defineProperty(overrideBase, Symbol.asyncDispose, { configurable: true, value: restore });
+    }
+    const override = overrideBase as VaultConfigOverride;
+    // eslint-disable-next-line require-atomic-updates -- Deliberately replaces whatever override was installed: the previous one was restored above.
+    holderWindow.__obsidianIntegrationTestingVaultConfigOverride = override;
+
+    try {
+      for (const [key, value] of Object.entries(values)) {
+        vault.setConfig(key, value);
+      }
+      // On disk at once, rather than by the debounced save a second later, which is then dropped.
+      await vault.saveConfig();
+      vault.requestSaveConfig.cancel?.();
+    } catch (error) {
+      await restore();
+      throw error;
+    }
+
+    return override;
+  }
+
+  async function withVaultConfig<T>(withParams: WithVaultConfigParams<T>): Promise<T> {
+    const override = await useVaultConfig({ values: withParams.values });
+    try {
+      return await withParams.callback();
+    } finally {
+      await override.restore();
     }
   }
 

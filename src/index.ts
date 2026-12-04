@@ -409,7 +409,10 @@ export type {
   TypeIntoEditorParams,
   UnhoverElementParams,
   UseInMemoryClipboardOptions,
-  WaitUntilParams
+  UseVaultConfigParams,
+  VaultConfigOverride,
+  WaitUntilParams,
+  WithVaultConfigParams
 } from './eval/eval-in-obsidian.ts';
 export { evalInObsidian } from './eval/eval-in-obsidian.ts';
 export type { EvalResultLostErrorConstructorParams } from './eval/eval-result-lost-error.ts';
