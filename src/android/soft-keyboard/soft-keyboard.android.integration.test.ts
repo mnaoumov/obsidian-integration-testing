@@ -410,10 +410,14 @@ describe('raiseSoftKeyboard on Android', () => {
   // raise used to leave that to a race: the touch lands on the emptied field (toolbar), and the write-back leaves
   // the caret after the text (predictions) once Gboard hears about it. The predictions also vary between runs,
   // because they come from the keyboard's learned dictionary. Parking the caret at offset 0 makes both outcomes
-  // the toolbar. The lower half of the frame holds the lifted field (caret hidden) and the whole keyboard, so
-  // every round has to photograph it the same, down to rasterization noise of one value per channel.
+  // the toolbar. Only the keyboard's own window is compared, from the top the device reports for it: the lifted
+  // field sits just above it, and its position varies by a fraction of a pixel between raises (measured
+  // 2026-12-04: all 9 frames differed from frame 0 only in the field's rows, by up to 223 per channel), which
+  // says nothing about the strip. Every round has to photograph the keyboard the same, down to rasterization
+  // noise of one value per channel.
   it('should show the same keyboard strip on every raise', async () => {
     const frames: Uint8Array[] = [];
+    const keyboardTops: number[] = [];
     const selectionStarts: (null | number)[] = [];
     const sharp = await importSharp('soft-keyboard.android.integration.test');
 
@@ -430,6 +434,7 @@ describe('raiseSoftKeyboard on Android', () => {
           try {
             await sleep(STRIP_CAPTURE_DELAY_IN_MILLISECONDS);
             frames.push(await captureDeviceScreenshot({ deviceId }));
+            keyboardTops.push(await readKeyboardTop());
           } finally {
             await hiddenCaret.restore();
           }
@@ -445,13 +450,19 @@ describe('raiseSoftKeyboard on Android', () => {
       throw new Error('No frame was captured.');
     }
 
+    // The keyboard is the same height on every raise, so its top is too; a top that moved is a different keyboard.
+    expect(new Set(keyboardTops).size, `keyboard tops ${keyboardTops.join(', ')}`).toBe(1);
+    const keyboardTop = keyboardTops[0] ?? 0;
+
     const first = await sharp(firstFrame).raw().toBuffer({ resolveWithObject: true });
+    expect(keyboardTop).toBeGreaterThan(0);
+    expect(keyboardTop).toBeLessThan(first.info.height);
     const differences: string[] = [];
     let framesDirectory = '';
 
     for (const [index, frame] of frames.entries()) {
       const current = await sharp(frame).raw().toBuffer({ resolveWithObject: true });
-      const changedRows = findChangedRows(first, current, Math.floor(first.info.height / 2));
+      const changedRows = findChangedRows(first, current, keyboardTop);
 
       if (!changedRows) {
         continue;
@@ -575,6 +586,19 @@ describe('raiseSoftKeyboard on Android', () => {
     throw new Error(`The keyboard was still up ${String(KEYBOARD_SETTLE_TIMEOUT_IN_MILLISECONDS)}ms after the probe modal closed.`);
   }
 
+  /**
+   * Reads the top of the keyboard's window, in device pixels, from what the window manager reports for it.
+   */
+  async function readKeyboardTop(): Promise<number> {
+    const dumpsysOutput = await runAdbText({ commandArguments: ['shell', 'dumpsys', 'window', 'InputMethod'], deviceId });
+    const top = parseInputMethodWindowTop(dumpsysOutput);
+    if (top === null) {
+      throw new Error(`No frame of the InputMethod window in \`dumpsys window InputMethod\`:\n${dumpsysOutput.slice(0, 4000)}`);
+    }
+
+    return top;
+  }
+
   async function readSelectionStart(): Promise<null | number> {
     return await evalInObsidian({
       callback({ inputSelector }): null | number {
@@ -626,4 +650,25 @@ function findChangedRows(first: SharpRawResult, second: SharpRawResult, fromRow:
   }
 
   return pixelCount === 0 ? null : { firstRow, lastRow, pixelCount };
+}
+
+/**
+ * Reads the top of the keyboard's drawn area from `dumpsys window InputMethod`.
+ *
+ * With the keyboard up, the InputMethod window's frame is the whole display below the status bar
+ * (`frame=[0,156][1344,2992]` on `obsidian_test`, measured 2026-12-04), so the frame alone is not the
+ * keyboard. The IME reports where its content starts as `mGivenContentInsets=[left,top][right,bottom]`,
+ * relative to that frame: `[0,1828][0,0]`, which puts the keyboard's top at 156 + 1828 = 1984, the row the
+ * window's touchable region starts at too.
+ *
+ * @param dumpsysOutput - Raw stdout of `adb shell dumpsys window InputMethod`.
+ * @returns The top in device pixels, or `null` when the frame or the content insets were not reported.
+ */
+function parseInputMethodWindowTop(dumpsysOutput: string): null | number {
+  const frameMatch = /\bframe=\[-?\d+,(?<top>-?\d+)\]\[-?\d+,-?\d+\]/.exec(dumpsysOutput);
+  const insetsMatch = /\bmGivenContentInsets=\[-?\d+,(?<top>-?\d+)\]/.exec(dumpsysOutput);
+  const frameTop = frameMatch?.groups?.['top'];
+  const insetTop = insetsMatch?.groups?.['top'];
+
+  return frameTop === undefined || insetTop === undefined ? null : Number(frameTop) + Number(insetTop);
 }
