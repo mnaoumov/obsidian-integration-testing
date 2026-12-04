@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 18.3.0
+
+This release has 4 new features, 1 fix and 1 documentation change. 8 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **capture:** compare screenshots with committed baselines
+- **coverage:** collect V8 coverage of the plugin under test and report it
+- **matchers:** add Vitest and Jest matchers for vault state
+- **capture:** dump the DOM, console, notices and workspace state of a failed test
+
+### Fixed
+
+- **android:** keep auto-started emulators at two or more guest cores under a BULK_CORES cap
+
+### Documentation
+
+- title the README with the readable project name
+
 ## 18.2.0
 
 This release has 6 new features, 4 fixes and 4 documentation changes. 9 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
