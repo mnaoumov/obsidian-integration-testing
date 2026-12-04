@@ -43,13 +43,6 @@
       "expect": "~8.56.0",
       "manualCheck": "Remove the override when eslint-plugin-tsdoc moves to a typescript-eslint that takes minimatch 11, then reinstall and rerun npm audit and npm run lint."
     },
-    "fflate": {
-      "section": "overrides",
-      "why": "Clears GHSA-px8p-9vwx-vf98 (fflate unzipSync infinite loop on a malformed ZIP64 archive), which covers 0.7.0 - 0.7.4; 0.7.5 is the fix. Two packages reach fflate here and only one is vulnerable: @shuding/opentype.js declares ^0.7.3 and already resolves 0.7.5 on its own, while satori declares the EXACT 0.7.3 and so keeps a second, vulnerable copy nested under itself. No direct bump reaches it - satori 0.33.4 is the newest release and still pins 0.7.3 - so the override is the only lever, and it dedupes the two copies into one. NEVER take the `npm audit fix --force` remedy: it downgrades satori to 0.32.0. The forced patch bump is safe - 0.7.5 is a patch on the line satori already asks for. Kept caret-ranged so the sweep carries it forward.",
-      "check": "node -e \"process.stdout.write(require('satori/package.json').dependencies['fflate'])\"",
-      "expect": "0.7.3",
-      "manualCheck": "The check reads the range satori itself declares, because that exact pin is what makes the override necessary. When satori moves to a range that admits 0.7.5 or later, the override and this entry can both be deleted."
-    },
     "glob": {
       "section": "overrides",
       "why": "Clears GHSA-3g3m-2fjr-6pw4 (glob >=9.0.0 <=14.0.1, fixed in 14.0.2) and, with it, GHSA-g3hv-75wg-m249 on the minimatch 9 and 10 that glob 10 and 13 nest. jest-config declares glob ^13, and test-exclude 7 and webdriverio's @wdio/config and archiver-utils declare glob ^10; each calls only the named glob / globSync exports, which glob 14 keeps. Replace glob itself rather than the minimatch under it: glob 10 and 13 read Minimatch.set, which minimatch 11 changes. NEVER take the `npm audit fix --force` remedy: it downgrades jest-config to 29. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",

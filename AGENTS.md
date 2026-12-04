@@ -948,7 +948,7 @@ The failure reports the furthest milestone reached, the probe count, and the slo
 
 Per **L27**'s pure/testable split: `src/android/app-startup-progress.ts` (`classifyAppStartupProbe`, `checkAppStarted`, `checkLayoutReady`, `compareAppStartupMilestones`, `buildStartupTimeoutMessage`) is pure and unit-tested; `transport-appium.ts` keeps only the polling orchestration, and `transport-factory.ts` only the `adb` glue — both stay `/* v8 ignore */` under the 100 % gate.
 
-## L44. Security overrides (`fflate` GHSA-px8p-9vwx-vf98)
+## L44. Security overrides (`fflate` GHSA-px8p-9vwx-vf98) — RETIRED 2026-12-04
 
 `fflate` `0.7.0 – 0.7.4` can enter an infinite loop in `unzipSync` on a malformed ZIP64 archive; `0.7.5` is the fix. Two packages in this tree reach it, and only one of them is vulnerable:
 
@@ -962,6 +962,8 @@ Both arrive through the docs-site OG-image path (`satori` + `@resvg/resvg-js`). 
 **Never take `npm audit fix --force` here** — its remedy is `satori@0.32.0`, a downgrade. **Remove the override** when `satori` declares a range that admits `0.7.5` or later; the `check` in [`pinned-versions.json`](pinned-versions.json) reads that declared range and watches exactly that.
 
 The override is kept **caret-ranged** so `update-npm-deps.ps1` carries it forward, and it is listed in `pinned-versions.json` anyway — the sweep keeps a caret override *current*, but it never reports that the advisory the override answers has gone away, and the override with it. Same arrangement as `smol-toml` in **L55**.
+
+**The override is gone since 2026-12-04.** `satori` 0.64.3 declares the exact `0.7.5`, the fixed release, so the removal condition above came true: without the override both consumers resolve `0.7.5` and `npm audit` reports nothing. Its `pinned-versions.json` entry went with it.
 
 ## L45. An idle device is not a connected one — gate the session on a validated network too
 

@@ -570,6 +570,7 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
       rules: {
         'typescript-dev-toolkit/no-direct-dispose-call': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
+        'typescript-dev-toolkit/no-muted-prompt': 'error',
         'typescript-dev-toolkit/no-undefined-return-type': 'error',
         'typescript-dev-toolkit/no-unresolved-jsdoc-link': 'error',
         'typescript-dev-toolkit/no-unsafe-class-instance-assignment': 'error',
@@ -630,6 +631,16 @@ function getStylisticConfigs(): Linter.Config[] {
       rules: {
         // The dprint `arrowFunction.useParentheses` default, `maintain`, keeps `x => x`.
         '@stylistic/arrow-parens': ['error', 'always'],
+        // Not layout: it removes or adds the braces themselves, which dprint never does.
+        '@stylistic/jsx-curly-brace-presence': [
+          'error',
+          {
+            children: 'never',
+            // eslint-disable-next-line unicorn/name-replacements -- `propElementValues` is the rule's own option name.
+            propElementValues: 'always',
+            props: 'never'
+          }
+        ],
         // The dprint formatter keeps blank lines as written and never inserts one.
         '@stylistic/lines-between-class-members': [
           'error',
