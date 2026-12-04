@@ -7,7 +7,10 @@
  * The race is forced rather than waited for. Obsidian's `reloadConfig` is a 500 ms debouncer that skips a
  * reload whose `app.json` is not newer than `vault.configTs`, and sets `configTs` when it does reload. So
  * setting `configTs = 0` and calling `reloadConfig` is the late reload a slow device produces, run on
- * demand, and `configTs` turning non-zero is the proof that it ran. The control shows a bare `setConfig`
+ * demand. The reload sets `configTs` when it starts, before it reads `app.json`, so `configTs` turning
+ * non-zero proves a reload started, and a value is read only once the read has had time to finish. A reload
+ * that should run is flushed with the debouncer's `run()`, so it starts at once. The control shows a bare
+ * `setConfig`
  * losing its value to it; its debounced save is cancelled first, which is the state of a save that has not
  * reached the disk yet.
  *
@@ -46,6 +49,13 @@ const HELD_RELOAD_WAIT_IN_MILLISECONDS = 1500;
  */
 const RELOAD_TIMEOUT_IN_MILLISECONDS = 15_000;
 
+/**
+ * The part of Obsidian's `Debouncer` the tests call.
+ */
+interface DebouncerLike {
+  readonly run: (this: void) => void;
+}
+
 interface OverrideContext {
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Written by one evaluation, read by the next.
   override?: VaultConfigOverride;
@@ -75,20 +85,35 @@ describe('useVaultConfig', () => {
   it('should lose a bare setConfig to a late reload (control)', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil }, reloadTimeoutInMilliseconds }) {
+        // TODO: call `app.vault.reloadConfig.run()` directly once obsidian-typings declares `reloadConfig` as the `Debouncer` it is.
+        function flushReload(): void {
+          function isDebouncer(value: unknown): value is DebouncerLike {
+            return typeof value === 'function' && typeof Reflect.get(value, 'run') === 'function';
+          }
+
+          const reloader: unknown = Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value;
+          if (!isDebouncer(reloader)) {
+            throw new TypeError('`vault.reloadConfig` has no `run()`: it is not the debouncer this suite expects.');
+          }
+          reloader.run();
+        }
         const original = app.vault.getConfig('showLineNumber');
         app.vault.setConfig('showLineNumber', !original);
         app.vault.requestSaveConfig.cancel();
         const afterSet = app.vault.getConfig('showLineNumber');
 
+        // Run at once rather than after the debounce.
         app.vault.configTs = 0;
         app.vault.reloadConfig();
+        flushReload();
+        // Not `configTs !== 0`: the reload sets `configTs` before it reads `app.json`, so that would pass
+        // Before the value is copied. A control that never reverts times out here, which fails it.
         await waitUntil({
-          message: 'the late reload to run',
-          predicate: () => app.vault.configTs !== 0,
+          message: 'the late reload to put the value saved on disk back',
+          predicate: () => app.vault.getConfig('showLineNumber') === original,
           timeoutInMilliseconds: reloadTimeoutInMilliseconds
         });
         const afterReload = app.vault.getConfig('showLineNumber');
-
         if (afterReload !== original) {
           app.vault.setConfig('showLineNumber', original);
           await app.vault.saveConfig();
@@ -112,6 +137,24 @@ describe('useVaultConfig', () => {
           app.vault.reloadConfig();
         }
 
+        // TODO: call `app.vault.reloadConfig.run()` directly once obsidian-typings declares `reloadConfig` as the `Debouncer` it is.
+        function flushReload(): void {
+          function isDebouncer(value: unknown): value is DebouncerLike {
+            return typeof value === 'function' && typeof Reflect.get(value, 'run') === 'function';
+          }
+
+          const reloader: unknown = Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value;
+          if (!isDebouncer(reloader)) {
+            throw new TypeError('`vault.reloadConfig` has no `run()`: it is not the debouncer this suite expects.');
+          }
+          reloader.run();
+        }
+
+        function runLateReload(): void {
+          requestLateReload();
+          flushReload();
+        }
+
         const reloadConfigBefore: unknown = Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value;
         const wasPresent = Object.hasOwn(app.vault.config, 'showLineNumber');
         const original = app.vault.getConfig('showLineNumber');
@@ -131,12 +174,14 @@ describe('useVaultConfig', () => {
         const isPresentAfterRestore = Object.hasOwn(app.vault.config, 'showLineNumber');
         const isReloadConfigBack = Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value === reloadConfigBefore;
 
-        requestLateReload();
+        runLateReload();
         await waitUntil({
           message: 'the reload let through after restore to run',
           predicate: () => app.vault.configTs !== 0,
           timeoutInMilliseconds: reloadTimeoutInMilliseconds
         });
+        // `configTs` is set before the reload reads `app.json`, so give the read time to finish.
+        await sleep(heldReloadWaitInMilliseconds);
         const afterRealReload = app.vault.getConfig('showLineNumber');
 
         return {
