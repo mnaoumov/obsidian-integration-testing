@@ -14,8 +14,10 @@
  * line: three runs had adb up at ~30 s and were still not booted at 300 s
  * (connected for the last 260-272 s of the budget), one booted at ~264 s, and
  * retries booted ~250-290 s after launch. So a 1-core boot gets 600 s, about
- * twice the slowest one observed. Raising the core count instead is not the
- * harness's call: `BULK_CORES` is the caller's processor share.
+ * twice the slowest one observed. Since 2026-12-04 the `BULK_CORES` cap no
+ * longer goes below 2 guest cores (`MINIMUM_BULK_CAPPED_EMULATOR_CPU_COUNT`),
+ * because a one-core guest proved broken rather than slow, so the 600 s budget
+ * now applies only to an explicit `emulatorCpuCount` of 1.
  *
  * The 300 s itself replaced 120 s, which sat inside the measured range: on
  * 2026-10-23, at 100% host CPU, three runs in a row spent 69-114 s waiting for

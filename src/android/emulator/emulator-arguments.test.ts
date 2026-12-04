@@ -104,6 +104,10 @@ describe('emulator CPU budget', () => {
     [undefined, '2', 2],
     [8, '2', 2],
     [1, '2', 1],
+    [undefined, '1', 2],
+    [8, '1', 2],
+    [1, '1', 1],
+    [3, '1', 2],
     [2, undefined, 2],
     [undefined, '8', 4]
   ])('should resolve requested %s and budget %s to %s cores', (cpuCount, bulkCores, expected) => {

@@ -34,6 +34,20 @@
 const DEFAULT_EMULATOR_CPU_COUNT = 4;
 
 /**
+ * The fewest guest cores a `BULK_CORES` cap leaves an auto-started emulator.
+ *
+ * A one-core Android guest is not slow but broken. Measured 2026-12-04 on an
+ * idle host with obsidian-more-events' keyboard suite against 18.1.0: `-cores 4`
+ * and `-cores 2` passed 2 of 2, `-cores 1` never started Obsidian within the
+ * 180 s app-start budget. Under bulk load one core also failed to finish
+ * booting within 600 s, twice, and lost the soft keyboard's lift three times.
+ * So the cap does not go below 2: the extra virtual core time-shares the
+ * caller's processor share rather than claiming another processor. An explicit
+ * `emulatorCpuCount` of 1 is still honored.
+ */
+export const MINIMUM_BULK_CAPPED_EMULATOR_CPU_COUNT = 2;
+
+/**
  * The `RUST_LOG` filter the harness hands the emulator, and through it `netsimd`.
  *
  * `error` rather than a directive aimed at the one noisy module: nothing reads
@@ -153,7 +167,8 @@ export function buildEmulatorEnvironment(baseEnvironment: NodeJS.ProcessEnv): Em
 
 /**
  * Resolves the guest core count `buildEmulatorArguments` passes as `-cores`:
- * the requested count (default 4), capped by `BULK_CORES` when set. Exported so
+ * the requested count (default 4), capped by `BULK_CORES` when set, but never
+ * below {@link MINIMUM_BULK_CAPPED_EMULATOR_CPU_COUNT} by that cap. Exported so
  * the boot budget is scaled by the count actually launched rather than a
  * re-derivation of it.
  *
@@ -170,5 +185,5 @@ export function resolveEmulatorCoreCount(params: Pick<BuildEmulatorArgumentsPara
   if (!Number.isSafeInteger(bulkCores) || bulkCores < 1) {
     throw new Error('BULK_CORES must be a positive safe integer.');
   }
-  return Math.min(cpuCount, bulkCores);
+  return Math.min(cpuCount, Math.max(bulkCores, MINIMUM_BULK_CAPPED_EMULATOR_CPU_COUNT));
 }

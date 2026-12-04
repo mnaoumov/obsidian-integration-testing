@@ -125,8 +125,10 @@ export interface ObsidianAndroidAppiumTransportOptions extends FailureArtifactsT
   readonly emulatorBootTimeoutInMilliseconds?: number;
 
   /**
-   * Guest CPU count for an auto-started emulator, capped by BULK_CORES when set.
-   * Both values must be positive safe integers. Reused devices are unchanged.
+   * Guest CPU count for an auto-started emulator, capped by BULK_CORES when set,
+   * though that cap never goes below 2: a one-core Android guest does not run
+   * Obsidian reliably. An explicit `1` here is still honored. Both values must be
+   * positive safe integers. Reused devices are unchanged.
    *
    * @default `4`
    */
