@@ -1,9 +1,12 @@
 import type { MarkdownlintCli2ConfigurationSchema as MarkdownlintCli2ConfigSchema } from '@mnaoumov/typescript-dev-toolkit/linters/markdownlint-types/@types/markdownlint-cli2-config-schema';
 
+import { commandNameAsCodeRule } from '@mnaoumov/obsidian-dev-toolkit/linters/markdownlint-rules/command-name-as-code';
 import relativeLinksRule from 'markdownlint-rule-relative-links';
 
 export const config: MarkdownlintCli2ConfigSchema = {
   config: {
+    // The docs name Obsidian commands, which are written as one code span over the whole name.
+    'command-name-as-code': true,
     'MD013': false,
     'MD024': {
       // eslint-disable-next-line camelcase -- That's how it is defined in the schema.
@@ -21,6 +24,7 @@ export const config: MarkdownlintCli2ConfigSchema = {
     'relative-links': true
   },
   customRules: [
+    commandNameAsCodeRule,
     relativeLinksRule
   ],
   globs: [
