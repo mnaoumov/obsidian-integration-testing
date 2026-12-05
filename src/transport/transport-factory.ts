@@ -6,7 +6,10 @@
 
 /* v8 ignore start -- Integration-time factory covered by integration tests, not unit tests. */
 
-import type { ChildProcess } from 'node:child_process';
+import type {
+  ChildProcess,
+  ExecFileException
+} from 'node:child_process';
 import type {
   attach,
   remote
@@ -117,7 +120,9 @@ import {
   resolveWedgedAppiumServerRemedy
 } from '../android/appium/wedged-appium-server.ts';
 import {
+  buildAvdListFailureMessage,
   checkAvdExists,
+  checkIsAvdListFailureRetryable,
   listAvailableAvds
 } from '../android/avd/avd-list.ts';
 import {
@@ -227,6 +232,7 @@ import { noopAsync } from '../noop.ts';
 import { normalizeOptionalProperties } from '../normalize-optional-properties.ts';
 import { resolvePluginCoverageSettings } from '../plugin-coverage/plugin-coverage-options.ts';
 import { exec } from '../process/exec.ts';
+import { resolveHostQueryFailure } from '../process/host-process-query-verdict.ts';
 import {
   killProcessTree,
   killProcessTreeByPid
@@ -328,7 +334,12 @@ const DEVICE_LIVENESS_ATTEMPT_COUNT = 2;
  */
 const EMULATOR_BOOT_ATTEMPT_COUNT = 2;
 const EMULATOR_BOOT_POLL_INTERVAL_IN_MILLISECONDS = 2000;
-const EMULATOR_LIST_TIMEOUT_IN_MILLISECONDS = 10_000;
+/*
+ * `emulator -list-avds` took 5.6s alone and outlasted 10s with five bulk items on two
+ * logical processors (2026-12-04), so the budget is ~10x the idle cost, with one retry.
+ */
+const EMULATOR_LIST_ATTEMPT_COUNT = 2;
+const EMULATOR_LIST_TIMEOUT_IN_MILLISECONDS = 60_000;
 const EMULATOR_OUTPUT_TAIL_MAX_LENGTH = 8000;
 const HTTP_MULTIPLE_CHOICES = 300;
 const HTTP_OK = 200;
@@ -1700,18 +1711,7 @@ class AppiumTransportFactory {
     const emulatorBinary = resolveEmulatorBinaryPath();
     this.log(`Verifying AVD "${avdName}" exists (${emulatorBinary} -list-avds)...`);
 
-    const [error, stdout] = await new Promise<[Error | null, string]>((resolve) => {
-      execFile(emulatorBinary, ['-list-avds'], { timeout: EMULATOR_LIST_TIMEOUT_IN_MILLISECONDS }, (execError, execStdout) => {
-        resolve([execError, execStdout]);
-      });
-    });
-
-    if (error) {
-      throw new Error(
-        `Failed to list AVDs via \`${emulatorBinary} -list-avds\`: ${error.message}. `
-          + 'Is the Android SDK emulator installed and ANDROID_HOME/ANDROID_SDK_ROOT correct?'
-      );
-    }
+    const stdout = await this.listAvds(emulatorBinary);
 
     if (!checkAvdExists({ avdListOutput: stdout, avdName })) {
       const available = listAvailableAvds(stdout);
@@ -1970,6 +1970,48 @@ class AppiumTransportFactory {
         }
       );
     });
+  }
+
+  /**
+   * Runs `emulator -list-avds`, retrying a failure that may pass on a second try.
+   *
+   * @param emulatorBinary - The emulator executable.
+   * @returns The listing's stdout.
+   */
+  private async listAvds(emulatorBinary: string): Promise<string> {
+    const command = `${emulatorBinary} -list-avds`;
+    for (let attempt = 1;; attempt++) {
+      const startedAt = Date.now();
+      const [error, execStdout, execStderr] = await new Promise<[ExecFileException | null, string, string]>((resolve) => {
+        execFile(emulatorBinary, ['-list-avds'], { timeout: EMULATOR_LIST_TIMEOUT_IN_MILLISECONDS }, (execError, out, standardError) => {
+          resolve([execError, out, standardError]);
+        });
+      });
+
+      if (!error) {
+        return execStdout;
+      }
+
+      const elapsedInMilliseconds = Date.now() - startedAt;
+      const failure = resolveHostQueryFailure({ errorCode: error.code ?? null, isKilled: error.killed ?? false, standardError: execStderr });
+      if (attempt < EMULATOR_LIST_ATTEMPT_COUNT && checkIsAvdListFailureRetryable(failure)) {
+        this.log(`\`${command}\` failed (${failure}) after ${String(elapsedInMilliseconds)}ms; retrying once.`);
+        continue;
+      }
+
+      throw new Error(
+        buildAvdListFailureMessage({
+          attemptCount: attempt,
+          command,
+          elapsedInMilliseconds,
+          exitCode: typeof error.code === 'number' ? error.code : null,
+          failure,
+          standardError: execStderr,
+          timeoutInMilliseconds: EMULATOR_LIST_TIMEOUT_IN_MILLISECONDS
+        }),
+        { cause: error }
+      );
+    }
   }
 
   /**
