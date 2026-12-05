@@ -121,6 +121,15 @@ import {
 } from '../mobile-vault-picker-snapshot.ts';
 import { probeMobileVaultStartup } from '../mobile-vault-startup.ts';
 import {
+  buildEmptyDeviceFileQuery,
+  buildPushedFilesStillEmptyMessage,
+  getDeviceFilePath,
+  getHostVaultFileSize,
+  parseEmptyDeviceFiles,
+  PUSHED_FILE_PUSH_AGAIN_ATTEMPT_COUNT,
+  selectLostPushedFiles
+} from '../pushed-file-loss.ts';
+import {
   buildSystemThemeNotSettledWarning,
   DEFAULT_SYSTEM_THEME_READY_TIMEOUT_IN_MILLISECONDS,
   resolveSystemThemeVerdict,
@@ -1287,6 +1296,21 @@ export class AppiumTransport implements ObsidianTransport {
   }
 
   /**
+   * Lists the vault-relative paths of the files the vault push lost: empty on the device, not on the host.
+   *
+   * @param vaultPath - The host vault directory.
+   * @param deviceVaultPath - The device-side vault directory.
+   * @returns The lost files.
+   */
+  private async listLostPushedFiles(vaultPath: string, deviceVaultPath: string): Promise<string[]> {
+    const output = await exec(['adb', '-s', this.deviceId, 'shell', ...buildEmptyDeviceFileQuery({ deviceVaultPath })], { isQuiet: true });
+    return selectLostPushedFiles({
+      emptyDeviceRelativePaths: parseEmptyDeviceFiles({ deviceVaultPath, output }),
+      getHostFileSize: async (relativePath) => getHostVaultFileSize(vaultPath, relativePath)
+    });
+  }
+
+  /**
    * Probes the WebView once for how far Obsidian's startup has got.
    *
    * A probe that throws is reported rather than propagated: the page is
@@ -1303,6 +1327,41 @@ export class AppiumTransport implements ObsidianTransport {
       return { probe: await this.browser.execute(probeMobileVaultStartup, params) };
     } catch (error: unknown) {
       return { error, failure: classifyWebViewProbeFailure(error) };
+    }
+  }
+
+  /**
+   * Pushes again, one by one, the files the unpack left EMPTY on the device although their host copy is not
+   * (see `pushed-file-loss.ts`), at most {@link PUSHED_FILE_PUSH_AGAIN_ATTEMPT_COUNT} times, and throws when one
+   * is still empty after that. Each second push is logged, so a run never hides that it needed one.
+   *
+   * @param vaultPath - The host vault directory.
+   * @param deviceVaultPath - The device-side vault directory.
+   */
+  private async pushLostFilesAgain(vaultPath: string, deviceVaultPath: string): Promise<void> {
+    let lost = await this.listLostPushedFiles(vaultPath, deviceVaultPath);
+    for (let attempt = 1; attempt <= PUSHED_FILE_PUSH_AGAIN_ATTEMPT_COUNT && lost.length > 0; attempt++) {
+      log(
+        `[appium-transport] The vault push left ${String(lost.length)} file(s) empty on the device; pushing them again `
+          + `(attempt ${String(attempt)} of ${String(PUSHED_FILE_PUSH_AGAIN_ATTEMPT_COUNT)}): ${lost.join(', ')}`
+      );
+      for (const relativePath of lost) {
+        await exec(
+          ['adb', '-s', this.deviceId, 'push', join(vaultPath, ...relativePath.split('/')), getDeviceFilePath(deviceVaultPath, relativePath)],
+          { isQuiet: true }
+        );
+      }
+      await exec(['adb', '-s', this.deviceId, 'shell', 'sync'], { isQuiet: true });
+      lost = await this.listLostPushedFiles(vaultPath, deviceVaultPath);
+    }
+
+    if (lost.length > 0) {
+      throw new Error(buildPushedFilesStillEmptyMessage({
+        attemptCount: PUSHED_FILE_PUSH_AGAIN_ATTEMPT_COUNT,
+        deviceId: this.deviceId,
+        deviceVaultPath,
+        relativePaths: lost
+      }));
     }
   }
 
@@ -1373,6 +1432,9 @@ export class AppiumTransport implements ObsidianTransport {
    * toybox `tar` refuses bsdtar's six-digit form once a header's byte sum reaches
    * `0o100000`, which a long non-ASCII path does (see `tar-checksum.ts`).
    *
+   * While Obsidian has the vault open the unpack leaves some files empty, so {@link pushLostFilesAgain} checks
+   * for them afterwards and pushes them again (see `pushed-file-loss.ts`).
+   *
    * @param vaultPath - The host vault directory.
    */
   private async pushVaultArchive(vaultPath: string): Promise<void> {
@@ -1401,6 +1463,8 @@ export class AppiumTransport implements ObsidianTransport {
 
       log('[appium-transport] Cleaning up remote archive...');
       await exec(['adb', '-s', this.deviceId, 'shell', 'rm', remoteArchive], { isQuiet: true });
+
+      await this.pushLostFilesAgain(vaultPath, deviceVaultPath);
     } finally {
       await rm(localTar, { force: true });
       await rm(localArchive, { force: true });

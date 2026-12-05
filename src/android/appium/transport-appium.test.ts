@@ -33,8 +33,16 @@ vi.mock('../../process/exec.ts', () => ({
   exec: mockExec
 }));
 
+interface FakeStats {
+  readonly isFile: () => boolean;
+  readonly size: number;
+}
+
+const mockStat = vi.hoisted(() => vi.fn<(path: string) => Promise<FakeStats>>());
+
 vi.mock('node:fs/promises', () => ({
   rm: vi.fn().mockResolvedValue(undefined),
+  stat: mockStat,
   writeFile: vi.fn().mockResolvedValue(undefined)
 }));
 
@@ -288,6 +296,50 @@ describe('AppiumTransport.pushFiles', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('files the unpack left empty', () => {
+    const DEVICE_VAULT = '/sdcard/Documents/vault';
+
+    function isEmptyFileQuery(command: string | string[]): boolean {
+      return Array.isArray(command) && command.includes('find') && command.includes('-size');
+    }
+
+    function getSinglePushes(): string[][] {
+      return mockExec.mock.calls
+        .map((call) => call[0])
+        .filter((command): command is string[] => Array.isArray(command) && command[3] === 'push' && !String(command[4]).endsWith('.tar.gz'));
+    }
+
+    beforeEach(() => {
+      mockStat.mockReset().mockImplementation((path) => Promise.resolve({ isFile: (): boolean => true, size: path.endsWith('host-empty.md') ? 0 : 41 }));
+    });
+
+    it('should push a lost file again and stop once the device has it', async () => {
+      const answers = [`${DEVICE_VAULT}/a/lost.md\n${DEVICE_VAULT}/host-empty.md\nfind: noise\n`, `${DEVICE_VAULT}/host-empty.md\n`];
+      mockExec.mockImplementation((command) => Promise.resolve(isEmptyFileQuery(command) ? answers.shift() ?? '' : ''));
+
+      await transport.pushFiles('/tmp/vault', {});
+
+      const pushes = getSinglePushes();
+      expect(pushes).toHaveLength(1);
+      expect(ensureNonNullable(pushes[0])[5]).toBe(`${DEVICE_VAULT}/a/lost.md`);
+      expect(vi.mocked(log)).toHaveBeenCalledWith(expect.stringContaining('left 1 file(s) empty on the device; pushing them again (attempt 1 of 2): a/lost.md'));
+    });
+
+    it('should push nothing when no file is empty on the device', async () => {
+      await transport.pushFiles('/tmp/vault', {});
+
+      expect(getSinglePushes()).toHaveLength(0);
+      expect(mockStat).not.toHaveBeenCalled();
+    });
+
+    it('should throw naming the file when it is still empty after two more pushes', async () => {
+      mockExec.mockImplementation((command) => Promise.resolve(isEmptyFileQuery(command) ? `${DEVICE_VAULT}/stuck.md\n` : ''));
+
+      await expect(transport.pushFiles('/tmp/vault', {})).rejects.toThrow(/left 1 file\(s\) empty on device emulator-5554 .*after 2 more push\(es\) each: stuck\.md/);
+      expect(getSinglePushes()).toHaveLength(2);
+    });
   });
 });
 
