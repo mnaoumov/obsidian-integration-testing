@@ -587,6 +587,7 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
         [IN_HOUSE_ESLINT_PLUGIN_NAME]: inHouseEslintPlugin
       },
       rules: {
+        'typescript-dev-toolkit/no-child-process-shell': 'error',
         'typescript-dev-toolkit/no-direct-dispose-call': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
         'typescript-dev-toolkit/no-muted-prompt': 'error',
