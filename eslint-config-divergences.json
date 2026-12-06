@@ -27,6 +27,9 @@
     "script|no-restricted-syntax|option|options[TSAsExpression > TSAsExpression].message": {
       "why": "Same selector, same severity - the message names this package's own escape hatches (`strictProxy<T>()`, `ensureGenericObject()`), which the shared config does not know about and could not name."
     },
+    "script|typescript-dev-toolkit/no-direct-dispose-call|option|options[0]": {
+      "why": "The shared config names @mnaoumov/obsidian-lib's registerDisposable as the helper to use instead, because every plugin built with the toolkit depends on that library. This harness takes no runtime dependency on @mnaoumov/obsidian-lib (L16, L17), so the report must not send a fix towards an import the published package cannot make; the rule stays on with its default advice."
+    },
     "script|typescript-dev-toolkit/prefer-dedent|level": {
       "why": "Its autofix imports the `dedent` package, which this harness does not depend on. Seven sites were rewritten by `lint:fix` on 2026-11-28, one of them the emulator reaper's relay bootstrap in shipped code, so following the rule would add a runtime dependency to a published package and to the reaper, whose import graph must stay small enough to load under plain Node. The joined-array scripts it flags are serialized code written that way on purpose."
     },

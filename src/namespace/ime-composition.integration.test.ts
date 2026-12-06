@@ -251,8 +251,11 @@ describe('IME composition', () => {
 
         async function waitForValue(expectedValue: string, message: string): Promise<void> {
           try {
-            // The one-core Android guest takes seconds to inject the Backspace presses of an early-ended composition (L88).
-            await waitUntil({ message, predicate: () => editor.getValue() === expectedValue, timeoutInMilliseconds: 15_000 });
+            /*
+             * The one-core Android guest took up to 3.6 s to inject the Backspace presses of an early-ended composition
+             * (L88). 8 s leaves twice that, while every wait in this closure stays inside the 30 s per-eval cap together.
+             */
+            await waitUntil({ message, predicate: () => editor.getValue() === expectedValue, timeoutInMilliseconds: 8000 });
           } catch (error) {
             const activeElement = editor.cm.contentDOM.ownerDocument.activeElement;
             const focusState = `the editor has focus: ${String(editor.hasFocus())}, the active element: ${activeElement?.tagName ?? 'none'}.${activeElement?.className ?? ''}`;
@@ -279,7 +282,7 @@ describe('IME composition', () => {
               focusedSince ||= Date.now();
               return Date.now() - focusedSince >= FOCUS_SETTLE_IN_MILLISECONDS;
             },
-            timeoutInMilliseconds: 15_000
+            timeoutInMilliseconds: 5000
           });
         }
 

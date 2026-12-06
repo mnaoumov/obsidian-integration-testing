@@ -36,6 +36,13 @@
       "expect": "^7.0.3",
       "manualCheck": "The check reads the range @wdio/utils declares, not a version, because that range is what forces the override. When it moves to ^8 or later the override and this entry can both go. Before lifting it, re-run the deepmergeCustom probe rather than trusting the range alone: @wdio/config passes a handler that reads `meta.key`, and that is precisely the API 8.0.0 renamed, so a regression there would be silent rather than a crash."
     },
+    "eslint-plugin-n": {
+      "section": "overrides",
+      "why": "Clears GHSA-g3hv-75wg-m249 on the minimatch 9 that eslint-plugin-n 17.10.3 nests: @microsoft/eslint-plugin-sdl 1.1.0, under eslint-plugin-obsidianmd 0.6.0, exact-pins eslint-plugin-n 17.10.3, while eslint-plugin-n 18 has no minimatch dependency. @mnaoumov/typescript-dev-toolkit already takes eslint-plugin-n 18, so the override only lifts the sdl copy onto the same major. Caret because it is an advisory floor. Mirrors the same override in @mnaoumov/obsidian-dev-toolkit, which brings eslint-plugin-obsidianmd into this tree.",
+      "check": "npm view @microsoft/eslint-plugin-sdl@latest dependencies.eslint-plugin-n",
+      "expect": "17.10.3",
+      "manualCheck": "Remove the override when @microsoft/eslint-plugin-sdl takes eslint-plugin-n 18 or eslint-plugin-obsidianmd drops it, then reinstall and rerun npm audit and npm run lint."
+    },
     "eslint-plugin-tsdoc": {
       "section": "overrides",
       "why": "A nested override, { \"minimatch\": \"^11.0.8\" }, clearing GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch <11.0.8) for the copy under eslint-plugin-tsdoc alone. eslint-plugin-tsdoc 0.5.4 pins @typescript-eslint/utils ~8.56.0, whose typescript-estree 8.56.1 keeps minimatch 10 and calls only minimatch(filePath, pattern, { dot: true }), which minimatch 11 keeps. Scoped rather than global because other packages in the tree need minimatch 3 or 5, which the advisories do not cover. Mirrors the same override in @mnaoumov/typescript-dev-toolkit.",

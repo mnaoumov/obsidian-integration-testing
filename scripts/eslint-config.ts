@@ -17,6 +17,7 @@ import {
   includeIgnoreFile
 } from '@eslint/config-helpers';
 import eslint from '@eslint/js';
+import { obsidianDevToolkitPlugin } from '@mnaoumov/obsidian-dev-toolkit/linters/eslint-rules/obsidian-dev-toolkit-plugin';
 import {
   IN_HOUSE_ESLINT_PLUGIN_NAME,
   inHouseEslintPlugin
@@ -81,6 +82,7 @@ export const configs = defineConfig(
   ...getEslintImportResolverTypescriptConfigs(),
   ...getEslintCommentsConfigs(),
   ...getObsidianDevUtilsPluginConfigs(),
+  ...getObsidianDevToolkitPluginConfigs(),
   ...getJsdocsConfigs(),
   ...getNoRestrictedSyntaxRulesConfigs(),
   ...getTsdocsConfigs()
@@ -555,6 +557,23 @@ function getNoRestrictedSyntaxRulesConfigs(): Linter.Config[] {
             selector: 'TSMappedType:not(TSTypeAliasDeclaration > TSMappedType)'
           }
         ]
+      }
+    }
+  ]);
+}
+
+function getObsidianDevToolkitPluginConfigs(): Linter.Config[] {
+  return defineConfig([
+    {
+      files: allFiles,
+      plugins: {
+        'obsidian-dev-toolkit': obsidianDevToolkitPlugin
+      },
+      rules: {
+        'obsidian-dev-toolkit/no-over-cap-wait-in-eval-in-obsidian': 'error',
+        'obsidian-dev-toolkit/plugin-name-as-code': 'error',
+        'obsidian-dev-toolkit/plugin-name-as-code-in-ui': 'error',
+        'obsidian-dev-toolkit/require-component-suffix': 'error'
       }
     }
   ]);
