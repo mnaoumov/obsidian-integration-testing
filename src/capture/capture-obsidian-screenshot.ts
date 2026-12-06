@@ -206,6 +206,11 @@ interface CaptureStillFrameParams {
  * applied is refused; {@link CaptureObsidianScreenshotOptions.shouldVerifyTheme}
  * turns that off.
  *
+ * On Android this photographs the page through Appium, not the device, and that
+ * route drew the core Bases table squashed vertically while the screen showed it
+ * right. Shoot a Bases view, and any view a frame shows distorted, with
+ * `captureDeviceScreenshot` and `paintOutStatusBar` instead (AGENTS.md L102).
+ *
  * @param options - Optional size, transport and vault overrides.
  * @returns A {@link Promise} that resolves to the raw PNG bytes.
  * @throws Error if the active transport cannot capture screenshots, or if the

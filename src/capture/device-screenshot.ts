@@ -15,8 +15,12 @@
  * and battery, so it is **not byte-reproducible as captured** the way a page
  * capture is. `paintOutStatusBar` is what makes one — it removes the band those
  * live in — and a frame that is going to be committed has to go through it.
- * Reach for this only for the shots that need the keyboard; leave the rest on
- * `captureObsidianScreenshot`.
+ * Reach for this only for the shots that need it, and leave the rest on
+ * `captureObsidianScreenshot`. Two kinds need it: a shot that shows the
+ * keyboard, and a shot of a view the page capture draws wrongly. On Android the
+ * page capture drew the core Bases table squashed vertically, rows a third of
+ * their laid-out height with every glyph flattened, while the framebuffer showed
+ * it right; so a Bases view is shot from the device (AGENTS.md L102).
  */
 
 import { runAdbBinary } from '../android/adb/adb.ts';
