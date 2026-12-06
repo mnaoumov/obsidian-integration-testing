@@ -2738,6 +2738,7 @@ class AppiumTransportFactory {
      */
     const child = spawn(`npx --no-install appium --log-timestamp --port ${String(port)} --allow-insecure=${CHROMEDRIVER_AUTODOWNLOAD_FEATURE}`, {
       detached,
+      // eslint-disable-next-line typescript-dev-toolkit/no-child-process-shell -- A detached, long-lived server whose streams are read while it runs, which the awaiting `exec` cannot host; the shell resolves the `npx` `.cmd` shim on Windows.
       shell: true,
       stdio: isConsoleHidden ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'inherit', 'inherit'],
       windowsHide

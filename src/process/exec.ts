@@ -470,6 +470,7 @@ function spawnViaShell(command: string, cwd: string, rawArguments?: string[]): C
   return spawn(shellCommand, [], {
     cwd,
     env: CHILD_ENV,
+    // eslint-disable-next-line typescript-dev-toolkit/no-child-process-shell -- This module is the package's own exec: it ships at runtime and cannot import the toolkit's, so its string form is the one place a shell is spawned.
     shell: true,
     stdio: 'pipe'
   });
