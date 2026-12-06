@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 18.4.0
+
+This release has 1 new feature, 2 fixes and 3 documentation changes. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- add vault config helpers safe from a late reloadConfig
+
+### Fixed
+
+- **android:** push again the files the vault unpack left empty
+- **android:** retry emulator -list-avds and say when it timed out
+
+### Documentation
+
+- update the example local vault path
+- **readme:** link the Plugin coverage guide
+- **readme:** link the Vault matchers guide
+
 ## 18.3.0
 
 This release has 4 new features, 1 fix and 1 documentation change. 8 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
