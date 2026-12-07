@@ -65,16 +65,15 @@ let outputDirectory = '';
  * The probe plugin throws from its own code. An error thrown from the test's own closure is muted on Android: the
  * closure runs as a WebDriver Execute Script, whose script Chromium treats as cross-origin, so the page's `error` event
  * carries only `Script error.` and no `error` object. A plugin's code is the page's own, which is the case that matters.
+ * The test calls the method on the plugin instance, so the probe needs no global (L104).
  */
 const PROBE_PLUGIN_MAIN = `const { Plugin } = require('obsidian');
 class P extends Plugin {
-  onload() {
-    window.__oitStateProbeThrow = () => {
-      setTimeout(() => {
-        throw new Error('oit state probe runtime error');
-      }, 0);
-      Promise.reject(new Error('oit state probe rejection'));
-    };
+  probeThrow() {
+    setTimeout(() => {
+      throw new Error('oit state probe runtime error');
+    }, 0);
+    Promise.reject(new Error('oit state probe rejection'));
   }
 }
 module.exports = P; exports.default = P;
@@ -117,7 +116,7 @@ describe('failure state dump on Android', () => {
     await startFailureStateRecorder({ transport, vaultPath: temporaryVault.path });
 
     await evalInObsidian({
-      async callback({ app, lib, obsidianModule }): Promise<void> {
+      async callback({ app, lib, obsidianModule, probePluginId }): Promise<void> {
         const file = await app.vault.create('state-probe.md', '---\nprobe: yes\n---\nprobe body\n');
         await lib.waitUntil({
           message: 'the probe note frontmatter to be parsed',
@@ -130,12 +129,13 @@ describe('failure state dump on Android', () => {
 
         console.warn('oit state probe message', { answer: 42 });
         new obsidianModule.Notice('oit state probe notice');
-        const probeThrow = Reflect.get(globalThis, '__oitStateProbeThrow') as () => void;
+        const probeThrow = Reflect.get(app.plugins.getPlugin(probePluginId) ?? {}, 'probeThrow') as () => void;
         probeThrow();
         await new Promise((resolve) => {
           setTimeout(resolve, 500);
         });
       },
+      input: { probePluginId: PROBE_PLUGIN_ID },
       vaultPath: temporaryVault.path
     });
 

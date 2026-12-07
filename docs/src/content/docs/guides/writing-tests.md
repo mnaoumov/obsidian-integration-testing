@@ -13,6 +13,7 @@ Your callback does not run in your test process. It is serialized with `toString
 
 - **The callback must be self-contained.** A closure over a local variable in your test file is not serialized, so referencing one throws inside Obsidian. Pass values through `input` instead.
 - **`import` / `require` are not available inside it.** Reach the Obsidian API through the injected `obsidianModule` and `app`; reach your own helpers through the [`lib` bag](/obsidian-integration-testing/guides/lib/).
+- **Keep a value on the page in `fixtures`, never on a new `window` property.** It is the harness fixture record, emptied after every test; see [Test fixtures on the page](/obsidian-integration-testing/guides/fixtures/).
 - **Arguments and the return value cross a JSON boundary.** Strings, numbers, booleans, arrays and plain objects survive; `TFile`, `Editor`, `Map`, `Set`, DOM nodes and class instances do not. Return something serializable — a path, a length, a `textContent` — and keep the live object in a [context](#keep-state-between-calls).
 
 ## Pass arguments

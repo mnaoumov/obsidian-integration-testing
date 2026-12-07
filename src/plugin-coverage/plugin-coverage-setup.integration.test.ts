@@ -56,10 +56,18 @@ export function laterWork(value: number): string {
   return 'other';
 }
 
+interface FixtureHolder {
+  __obsidianIntegrationTesting?: { fixtures?: Record<string, unknown> };
+}
+
 export default class StartupCoveragePlugin extends Plugin {
   override onload(): void {
     startupWork();
-    Reflect.set(window, '__oitCoverageStartup', { laterWork });
+    // The harness fixture record (L104). This onload runs before the harness bootstraps its namespace, so create both.
+    const holder = window as unknown as FixtureHolder;
+    const namespace = holder.__obsidianIntegrationTesting ?? (holder.__obsidianIntegrationTesting = {});
+    const fixtures = namespace.fixtures ?? (namespace.fixtures = {});
+    fixtures['coverageStartup'] = { laterWork };
   }
 }
 `
@@ -101,10 +109,10 @@ export default class StartupCoveragePlugin extends Plugin {
   try {
     const answer = await result.transport.evaluate(
       `(async () => {
-        for (let attempt = 0; attempt < 100 && !window.__oitCoverageStartup; attempt++) {
+        for (let attempt = 0; attempt < 100 && !window.__obsidianIntegrationTesting?.fixtures?.coverageStartup; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        return window.__oitCoverageStartup.laterWork(1);
+        return window.__obsidianIntegrationTesting.fixtures.coverageStartup.laterWork(1);
       })()`,
       { cwd: result.temporaryVault.path }
     );

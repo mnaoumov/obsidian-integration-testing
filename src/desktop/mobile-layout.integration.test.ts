@@ -42,16 +42,11 @@ interface NodeFsProbe {
   readonly existsSync?: unknown;
 }
 
-interface ReloadSentinelHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test sets it to tell one page load from the next.
-  __oitMobileLayoutSentinel?: boolean;
-}
-
 async function hasReloadSentinel(): Promise<boolean> {
   return evalInObsidian({
-    callback(): boolean {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: a test-local window property.
-      return (globalThis as unknown as ReloadSentinelHolder).__oitMobileLayoutSentinel === true;
+    callback({ fixtures }): boolean {
+      // The fixture record lives in the page, so a reload drops it.
+      return fixtures['mobileLayoutSentinel'] === true;
     },
     vaultPath: temporaryVault.path
   });
@@ -83,9 +78,8 @@ async function readLayout(): Promise<LayoutReading> {
 
 async function setReloadSentinel(): Promise<void> {
   await evalInObsidian({
-    callback(): void {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: a test-local window property.
-      (globalThis as unknown as ReloadSentinelHolder).__oitMobileLayoutSentinel = true;
+    callback({ fixtures }): void {
+      fixtures['mobileLayoutSentinel'] = true;
     },
     vaultPath: temporaryVault.path
   });

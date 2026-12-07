@@ -41,7 +41,7 @@ export interface DescribeLostEvalPageParams {
  */
 export interface LostEvalPageState {
   /**
-   * Whether `window.__obsidianIntegrationTesting` exists. A fresh page has no namespace until the harness bootstraps it.
+   * Whether `window.__obsidianIntegrationTesting` is bootstrapped (carries its `version`). A fresh page has none until the harness bootstraps it.
    */
   readonly hasNamespace: boolean;
 
@@ -70,7 +70,7 @@ export interface LostEvalPageState {
  * The expression the transport evaluates to read {@link LostEvalPageState}. It returns a JSON string.
  */
 export const LOST_EVAL_PAGE_STATE_PROBE_EXPRESSION = 'JSON.stringify({'
-  + 'hasNamespace: typeof window.__obsidianIntegrationTesting === "object" && window.__obsidianIntegrationTesting !== null, '
+  + 'hasNamespace: typeof window.__obsidianIntegrationTesting === "object" && window.__obsidianIntegrationTesting !== null && window.__obsidianIntegrationTesting.version !== undefined, '
   + 'href: String(location.href), '
   + 'isLayoutReady: Boolean(window.app && window.app.workspace && window.app.workspace.layoutReady), '
   + 'pageAgeInMilliseconds: Math.round(performance.now()), '

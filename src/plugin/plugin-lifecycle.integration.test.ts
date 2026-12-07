@@ -9,6 +9,7 @@ import {
 import type { GenericObject } from '../eval/eval-in-obsidian.ts';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
+import { getFixture } from '../namespace/fixtures.ts';
 import { TemporaryVault } from '../vault/temporary-vault.ts';
 import {
   detectPluginUnloadLeak,
@@ -20,13 +21,19 @@ interface PluginIdInput extends GenericObject {
 }
 
 /**
- * What the probe plugin saw in its last `onload`, published on a `window` property (a plain object, so the record
- * itself keeps no plugin instance alive).
+ * What the probe plugin saw in its last `onload`, published in the harness fixture record (a plain object, so the
+ * record itself keeps no plugin instance alive).
  */
 interface ProbeRecord extends GenericObject {
   readonly data: unknown;
   readonly isDataUndefined: boolean;
   readonly isLayoutReady: boolean;
+}
+
+declare module '../eval/eval-in-obsidian.ts' {
+  interface IntegrationTestingFixtures {
+    readonly lifecycleProbe?: ProbeRecord;
+  }
 }
 
 const PROBE_PLUGIN_ID = 'oit-lifecycle-probe';
@@ -54,12 +61,7 @@ const temporaryVault = new TemporaryVault();
 let vaultPath: string;
 
 async function readProbe(): Promise<null | ProbeRecord> {
-  return await evalInObsidian<Record<string, never>, null | ProbeRecord>({
-    callback(): null | ProbeRecord {
-      return (Reflect.get(globalThis, '__oitLifecycleProbe') as ProbeRecord | undefined) ?? null;
-    },
-    vaultPath
-  });
+  return await getFixture({ key: 'lifecycleProbe', vaultPath }) ?? null;
 }
 
 beforeAll(async () => {
@@ -68,7 +70,7 @@ beforeAll(async () => {
       PROBE_PLUGIN_ID,
       `  async onload() {
     const data = await this.loadData();
-    window.__oitLifecycleProbe = { data: data === undefined ? null : data, isDataUndefined: data === undefined, isLayoutReady: this.app.workspace.layoutReady };
+    window.__obsidianIntegrationTesting.fixtures.lifecycleProbe = { data: data === undefined ? null : data, isDataUndefined: data === undefined, isLayoutReady: this.app.workspace.layoutReady };
   }`
     ),
     ...pluginFiles(

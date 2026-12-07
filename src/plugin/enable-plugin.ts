@@ -56,7 +56,8 @@ export interface EnablePluginResult {
 }
 
 interface IntegrationTestingErrorToString {
-  readonly errorToString: (error: unknown) => string;
+  // Optional: a probe plugin can create the namespace holding only `fixtures` before the harness bootstraps it (L104).
+  readonly errorToString?: (error: unknown) => string;
 }
 
 interface IntegrationTestingHolder {
@@ -132,7 +133,7 @@ export async function enablePluginWithErrorCapture({ app, pluginId }: CommonArgu
     } catch (error) {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: `__obsidianIntegrationTesting` is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
       const holder = globalThis as unknown as Partial<IntegrationTestingHolder>;
-      errorMessage = holder.__obsidianIntegrationTesting?.errorToString(error) ?? String(error);
+      errorMessage = holder.__obsidianIntegrationTesting?.errorToString?.(error) ?? String(error);
       throw error;
     }
   };
@@ -156,7 +157,7 @@ export async function enablePluginWithErrorCapture({ app, pluginId }: CommonArgu
   const formatHolder = globalThis as unknown as Partial<IntegrationTestingHolder>;
   function formatArgument(argument: unknown): string {
     if (argument instanceof Error) {
-      return formatHolder.__obsidianIntegrationTesting?.errorToString(argument) ?? String(argument);
+      return formatHolder.__obsidianIntegrationTesting?.errorToString?.(argument) ?? String(argument);
     }
     if (typeof argument === 'string') {
       return argument;

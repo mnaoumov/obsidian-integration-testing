@@ -18,8 +18,15 @@
  */
 /* v8 ignore start -- Integration-time setup covered by integration tests, not unit tests. */
 
-import { inject } from 'vitest';
+import {
+  afterEach,
+  inject
+} from 'vitest';
 
+import {
+  clearWorkerFixtures,
+  FIXTURE_CLEANUP_HOOK_TIMEOUT_IN_MILLISECONDS
+} from '../namespace/fixture-cleanup.ts';
 import {
   setSetupErrorResolver,
   setTransportOptionsResolver,
@@ -34,5 +41,7 @@ setVaultPathResolver(() => inject('temporaryVaultPath'));
 
 registerFailureArtifactHooks();
 registerPluginCoverageHooks();
+// Registered first, so Vitest runs it after a test file's own `afterEach` hooks (L104).
+afterEach(clearWorkerFixtures, FIXTURE_CLEANUP_HOOK_TIMEOUT_IN_MILLISECONDS);
 
 /* v8 ignore stop */

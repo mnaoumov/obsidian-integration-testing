@@ -399,6 +399,7 @@ export type {
   GetInMemoryClipboardOptions,
   HoverElementParams,
   InMemoryClipboard,
+  IntegrationTestingFixtures,
   Lib,
   MouseButton,
   MousePoint,
@@ -501,6 +502,15 @@ export {
   readTabsState,
   readWorkspaceState
 } from './matchers/vault-state.ts';
+export type {
+  ClearFixturesOptions,
+  FixtureKey,
+  GetFixtureParams
+} from './namespace/fixtures.ts';
+export {
+  clearFixtures,
+  getFixture
+} from './namespace/fixtures.ts';
 export type { LibResolver } from './namespace/lib-registry.ts';
 export { registerLibResolver } from './namespace/lib-registry.ts';
 export type { OpenObsidianSettingsTabParams } from './namespace/open-obsidian-settings-tab.ts';
