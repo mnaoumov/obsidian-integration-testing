@@ -259,7 +259,8 @@ describe('gzipTarForToybox', () => {
       // Codepage decode, while extraction restores them exactly, and reading the file back also proves the data.
       const extracted = join(root, 'extracted');
       mkdirSync(extracted);
-      execFileSync('tar', ['xf', 'normalized.tar', '-C', extracted], { cwd: root });
+      // A relative `-C`, because GNU tar (first on PATH in a Git Bash shell) reads `F:\...` as a remote host.
+      execFileSync('tar', ['xf', 'normalized.tar', '-C', 'extracted'], { cwd: root });
       const extractedNote = join(extracted, ...LONG_CYRILLIC_DIRECTORY.split('/'), 'Нотатка про активістів.md');
       expect(readFileSync(extractedNote, 'utf-8')).toBe('вміст');
     } finally {
