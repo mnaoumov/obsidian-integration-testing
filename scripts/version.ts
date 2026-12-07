@@ -7,6 +7,7 @@ import type {
 
 import { renderGroupedChangelogSection } from '@mnaoumov/typescript-dev-toolkit/changelog-grouping';
 import { exitIfScriptDisabled } from '@mnaoumov/typescript-dev-toolkit/env-toggle';
+import { getThrowDeprecationEnv } from '@mnaoumov/typescript-dev-toolkit/gate';
 import { spellcheckContent } from '@mnaoumov/typescript-dev-toolkit/linters/cspell-content';
 import { lintMarkdownContent } from '@mnaoumov/typescript-dev-toolkit/linters/markdownlint-content';
 import { getPackageManagerRunCommand } from '@mnaoumov/typescript-dev-toolkit/package-manager';
@@ -599,12 +600,16 @@ async function updateVersion(versionUpdateType?: string): Promise<void> {
   const newVersion = await getNewVersion(versionUpdateType);
   await assertBreakingChangesAreReleasedAsMajor(newVersion);
 
-  await npmRun('format:check');
-  await npmRun('spellcheck');
-  await npmRun('lint:md');
-  await npmRun('build');
-  await npmRun('lint');
-  await npmRun('test:coverage');
+  // The dependency check runs first, and every later step runs with Node deprecation warnings thrown, as the
+  // toolkit's own gate does once a project defines `check:dependencies`.
+  await npmRun('check:dependencies');
+  const throwDeprecationEnv = getThrowDeprecationEnv();
+  await npmRun('format:check', throwDeprecationEnv);
+  await npmRun('spellcheck', throwDeprecationEnv);
+  await npmRun('lint:md', throwDeprecationEnv);
+  await npmRun('build', throwDeprecationEnv);
+  await npmRun('lint', throwDeprecationEnv);
+  await npmRun('test:coverage', throwDeprecationEnv);
 
   await updateVersionInFiles(newVersion);
   await updateChangelog(newVersion);
@@ -821,8 +826,8 @@ function normalizeOptionalProperties<T>($object: UndefinedOnPartialDeep<T>): T {
   return $object as T;
 }
 
-async function npmRun(command: string): Promise<void> {
-  await execFromRoot([...getPackageManagerRunCommand(), command]);
+async function npmRun(command: string, env: NodeJS.ProcessEnv = {}): Promise<void> {
+  await execFromRoot([...getPackageManagerRunCommand(), command], { env });
 }
 
 async function readJson<T>(path: string): Promise<T> {
