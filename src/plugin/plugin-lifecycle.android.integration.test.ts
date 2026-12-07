@@ -23,6 +23,7 @@ import {
 } from 'vitest';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
+import { getFixture } from '../namespace/fixtures.ts';
 import { TemporaryVault } from '../vault/temporary-vault.ts';
 import {
   detectPluginUnloadLeak,
@@ -65,7 +66,7 @@ describe('plugin lifecycle on Android', () => {
         PROBE_PLUGIN_ID,
         `  async onload() {
     const data = await this.loadData();
-    window.__oitLifecycleProbe = { data: data === undefined ? null : data, isDataUndefined: data === undefined };
+    window.__obsidianIntegrationTesting.fixtures.lifecycleProbe = { data: data === undefined ? null : data, isDataUndefined: data === undefined };
   }`
       ),
       ...pluginFiles(
@@ -106,12 +107,7 @@ describe('plugin lifecycle on Android', () => {
     const result = await reloadPlugin({ dataJsonText: JSON.stringify({ answer: 42 }), pluginId: PROBE_PLUGIN_ID, vaultPath: vault.path });
 
     expect(result).toStrictEqual({ errorMessage: undefined, isLoaded: true });
-    const probe = await evalInObsidian({
-      callback(): unknown {
-        return Reflect.get(globalThis, '__oitLifecycleProbe');
-      },
-      vaultPath: vault.path
-    });
+    const probe = await getFixture({ key: 'lifecycleProbe', vaultPath: vault.path });
     expect(probe).toStrictEqual({ data: { answer: 42 }, isDataUndefined: false });
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 

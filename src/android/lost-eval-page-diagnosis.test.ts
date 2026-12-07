@@ -23,7 +23,7 @@ const PAGE_STATE: LostEvalPageState = {
 
 describe('LOST_EVAL_PAGE_STATE_PROBE_EXPRESSION', () => {
   it('should read the page state it is parsed back into', () => {
-    const fakeWindow = { __obsidianIntegrationTesting: {}, app: { workspace: { layoutReady: true } } };
+    const fakeWindow = { __obsidianIntegrationTesting: { version: '1.0.0' }, app: { workspace: { layoutReady: true } } };
     // eslint-disable-next-line no-new-func, @typescript-eslint/no-implied-eval -- Runs the probe against stubbed page globals.
     const probe = new Function('window', 'location', 'performance', 'document', `return ${LOST_EVAL_PAGE_STATE_PROBE_EXPRESSION};`) as (
       ...arguments_: unknown[]
@@ -37,6 +37,17 @@ describe('LOST_EVAL_PAGE_STATE_PROBE_EXPRESSION', () => {
       pageAgeInMilliseconds: 1500,
       readyState: 'complete'
     });
+  });
+
+  it('should not count a namespace a probe plugin created holding only fixtures', () => {
+    const fakeWindow = { __obsidianIntegrationTesting: { fixtures: {} } };
+    // eslint-disable-next-line no-new-func, @typescript-eslint/no-implied-eval -- Runs the probe against stubbed page globals.
+    const probe = new Function('window', 'location', 'performance', 'document', `return ${LOST_EVAL_PAGE_STATE_PROBE_EXPRESSION};`) as (
+      ...arguments_: unknown[]
+    ) => string;
+    const raw = probe(fakeWindow, { href: 'http://localhost/' }, { now: (): number => 10 }, { readyState: 'complete' });
+
+    expect(parseLostEvalPageState(raw)?.hasNamespace).toBe(false);
   });
 });
 

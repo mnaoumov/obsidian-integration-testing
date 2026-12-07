@@ -122,6 +122,7 @@ const DEFINE = {
   OBSIDIAN_METADATA: readMetadataJsonText()
 };
 const METADATA_SETUP_FILE = './scripts/test-setups/metadata-global-setup.ts';
+const FIXTURE_CLEANUP_SETUP_FILE = './scripts/test-setups/fixture-cleanup-setup.ts';
 
 // The integration projects' global-setup modules (owned-attach / bare-attach) run in
 // the Vitest main process, where the per-project `define` (unit-tests only) and the
@@ -187,7 +188,7 @@ export const config = defineConfig({
           ],
           include: [INTEGRATION_TEST_FILES],
           name: VitestProject.IntegrationTests,
-          setupFiles: [METADATA_SETUP_FILE]
+          setupFiles: [METADATA_SETUP_FILE, FIXTURE_CLEANUP_SETUP_FILE]
         }
       },
       {
@@ -303,7 +304,7 @@ export const config = defineConfig({
           include: ANDROID_TEST_FILES,
           maxWorkers: 1,
           name: VitestProject.AndroidIntegrationTests,
-          setupFiles: [METADATA_SETUP_FILE, './scripts/test-setups/android-transport-setup.ts'],
+          setupFiles: [METADATA_SETUP_FILE, './scripts/test-setups/android-transport-setup.ts', FIXTURE_CLEANUP_SETUP_FILE],
           testTimeout: ANDROID_TIMEOUT_IN_MILLISECONDS
         }
       },

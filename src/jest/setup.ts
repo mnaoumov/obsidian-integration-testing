@@ -20,6 +20,10 @@
 import type { ObsidianTransportOptions } from '../transport/transport-options.ts';
 
 import {
+  clearWorkerFixtures,
+  FIXTURE_CLEANUP_HOOK_TIMEOUT_IN_MILLISECONDS
+} from '../namespace/fixture-cleanup.ts';
+import {
   setTransportOptionsResolver,
   setVaultPathResolver
 } from '../transport/context-provider.ts';
@@ -37,5 +41,11 @@ declare global {
 
 setTransportOptionsResolver(() => globalThis.__obsidianIntegrationTesting?.transportOptions ?? null);
 setVaultPathResolver(() => globalThis.__obsidianIntegrationTesting?.temporaryVaultPath ?? null);
+
+// Jest defines `afterEach` only once its framework is installed: from `setupFilesAfterEnv`, not from `setupFiles`.
+// Listed in `setupFilesAfterEnv`, this file empties the fixture record after every test (L104).
+if (typeof globalThis.afterEach === 'function') {
+  globalThis.afterEach(clearWorkerFixtures, FIXTURE_CLEANUP_HOOK_TIMEOUT_IN_MILLISECONDS);
+}
 
 /* v8 ignore stop */

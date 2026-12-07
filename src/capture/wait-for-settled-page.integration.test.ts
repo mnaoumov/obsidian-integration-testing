@@ -18,11 +18,6 @@ const CHURN_INTERVAL_IN_MILLISECONDS = 20;
 
 const temporaryVault = new TemporaryVault();
 
-interface ChurnHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test sets and clears its interval id.
-  __oitSettleChurn?: ReturnType<typeof setInterval>;
-}
-
 interface SettleWatchProbe {
   readonly __obsidianIntegrationTestingSettleWatch?: unknown;
 }
@@ -30,20 +25,19 @@ interface SettleWatchProbe {
 // Starts an element that changes its text every 20 ms, for `durationInMilliseconds` or for good.
 async function startChurn(durationInMilliseconds: null | number): Promise<void> {
   await evalInObsidian({
-    callback({ durationInMilliseconds: duration, intervalInMilliseconds }): void {
+    callback({ durationInMilliseconds: duration, fixtures, intervalInMilliseconds }): void {
       const probe = document.body.createDiv({ attr: { id: 'oit-settle-probe' } });
       const churn = probe.createDiv({ cls: 'oit-churn' });
       probe.createDiv({ cls: 'oit-still', text: 'still' });
       let count = 0;
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: a test-local window property.
-      const holder = globalThis as unknown as ChurnHolder;
-      holder.__oitSettleChurn = globalThis.setInterval(() => {
+      const churnId = globalThis.setInterval(() => {
         count++;
         churn.setText(String(count));
         if (duration !== null && count * intervalInMilliseconds >= duration) {
-          globalThis.clearInterval(holder.__oitSettleChurn);
+          globalThis.clearInterval(churnId);
         }
       }, intervalInMilliseconds);
+      fixtures['settleChurn'] = churnId;
     },
     input: { durationInMilliseconds, intervalInMilliseconds: CHURN_INTERVAL_IN_MILLISECONDS },
     vaultPath: temporaryVault.path
@@ -56,9 +50,8 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await evalInObsidian({
-    callback(): void {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: a test-local window property.
-      globalThis.clearInterval((globalThis as unknown as ChurnHolder).__oitSettleChurn);
+    callback({ fixtures }): void {
+      globalThis.clearInterval(fixtures['settleChurn'] as number | undefined);
       document.querySelector('#oit-settle-probe')?.remove();
     },
     vaultPath: temporaryVault.path

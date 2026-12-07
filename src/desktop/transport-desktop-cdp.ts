@@ -2574,7 +2574,8 @@ ull.
 
   /**
    * Waits until the window scheduled to reload has done so: its harness namespace,
-   * bootstrapped during readiness, is gone from the live page. Without this the
+   * bootstrapped during readiness, is gone from the live page. It reads `version`, which only a bootstrap writes: a
+   * startup probe plugin can create the namespace holding only `fixtures` in the new page before the harness does (L104). Without this the
    * next readiness poll could pass against the page that is about to be replaced.
    *
    * @param vaultPath - The absolute path to the vault folder.
@@ -2584,7 +2585,7 @@ ull.
     while (Date.now() < deadline) {
       await delay(VAULT_POLL_INTERVAL_IN_MILLISECONDS);
       try {
-        const value = await this.evaluate('JSON.stringify(window.__obsidianIntegrationTesting === undefined)', { cwd: vaultPath });
+        const value = await this.evaluate('JSON.stringify(window.__obsidianIntegrationTesting?.version === undefined)', { cwd: vaultPath });
         if (value === 'true') {
           return;
         }

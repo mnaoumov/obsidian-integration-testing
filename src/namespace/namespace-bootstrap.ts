@@ -131,6 +131,13 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
 
   interface IntegrationTestingNamespaceState {
     readonly contexts: Record<string, Record<string, unknown>>;
+
+    /**
+     * The fixture record (L104): values a test or a probe plugin keeps on the page to read back later. The
+     * harness empties it after every test, and a re-bootstrap keeps it, so a probe a plugin wrote before the
+     * namespace was bootstrapped survives.
+     */
+    readonly fixtures: Record<string, unknown>;
     readonly libResolvers: LibResolver[];
     readonly obsidianModule?: unknown;
     readonly version: string;
@@ -168,6 +175,11 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
      * request after the page ended the harness's composition early, the text that composition committed.
      */
     readonly claimInput: (id: string) => boolean | string;
+
+    /**
+     * Empties the fixture record in place, so a reference a probe kept still reaches it.
+     */
+    readonly clearFixtures: () => void;
 
     /**
      * Intentionally NOT mirrored in `@mnaoumov/obsidian-lib`: transport-only. It
@@ -527,6 +539,8 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
   // eslint-disable-next-line no-restricted-syntax -- Approved double cast: `__obsidianIntegrationTesting` is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
   const holder = globalThis as unknown as Partial<IntegrationTestingHolder>;
   const existingContexts = holder.__obsidianIntegrationTesting?.contexts ?? {};
+  // A probe plugin may have created the namespace holding only `fixtures` before the first bootstrap (L104).
+  const existingFixtures = holder.__obsidianIntegrationTesting?.fixtures ?? {};
   const existingObsidianModule = holder.__obsidianIntegrationTesting?.obsidianModule;
   // Warn at most once per bootstrap that `obsidianModule` is `null` on this version.
   let hasWarnedMissingObsidianModule = false;
@@ -576,6 +590,12 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
       isHarnessCompositionOpen = compositionFlight.kind === 'setComposition';
       activeCompositionFlight = compositionFlight;
       return endedText ?? true;
+    },
+
+    clearFixtures(this: IntegrationTestingNamespace): void {
+      for (const key of Object.keys(this.fixtures)) {
+        Reflect.deleteProperty(this.fixtures, key);
+      }
     },
 
     contexts: existingContexts,
@@ -641,7 +661,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
       for (const resolveLib of this.libResolvers) {
         Object.assign(lib, resolveLib());
       }
-      const fullArguments = { ...params.input, app: this.app, context, lib, obsidianModule };
+      const fullArguments = { ...params.input, app: this.app, context, fixtures: this.fixtures, lib, obsidianModule };
       try {
         const result = await params.callback(fullArguments);
         return result === undefined ? JSON.stringify({ type: 'undefined' }) : JSON.stringify({ value: result });
@@ -649,6 +669,8 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         return JSON.stringify({ type: 'error', value: this.errorToString(evalError) });
       }
     },
+
+    fixtures: existingFixtures,
 
     async getObsidianModule(this: IntegrationTestingNamespace): Promise<unknown> {
       if (this.obsidianModule) {

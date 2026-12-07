@@ -153,6 +153,13 @@ export interface CommonArguments {
   readonly app: App;
 
   /**
+   * The fixture record, `window.__obsidianIntegrationTesting.fixtures`: the one place a test keeps a value on
+   * the page to read back in a later callback or from Node with {@link getFixture}. The harness empties it after
+   * every test, so a test needs no cleanup. Augment {@link IntegrationTestingFixtures} to type its keys.
+   */
+  readonly fixtures: IntegrationTestingFixtures;
+
+  /**
    * The shared library bag injected into every callback — see {@link Lib}.
    *
    * Never empty: the harness pre-populates a **base** set of renderer-driving
@@ -398,6 +405,24 @@ export interface InMemoryClipboard extends Disposable {
    * `text/plain`.
    */
   readonly writtenTexts: readonly string[];
+}
+
+/**
+ * The keys of the fixture record, `window.__obsidianIntegrationTesting.fixtures`. Every key is `unknown` until a
+ * test suite types it by augmenting this interface.
+ *
+ * @example
+ * ```ts
+ * declare module 'obsidian-integration-testing' {
+ *   interface IntegrationTestingFixtures {
+ *     myPluginLoadCount?: number;
+ *   }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- An interface, so a suite can augment it with typed keys.
+export interface IntegrationTestingFixtures {
+  [key: string]: unknown;
 }
 
 /**
