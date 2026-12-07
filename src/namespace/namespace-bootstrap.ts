@@ -6,6 +6,7 @@
  * between `eval-in-obsidian.ts` and the transport modules.
  */
 
+import type { ConfigItem } from '@obsidian-typings/obsidian-public-latest';
 import type {
   App,
   Modifier,
@@ -421,21 +422,6 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: each write replaces it.
     text: string;
     readonly writtenTexts: string[];
-  }
-
-  // The vault config members `useVaultConfig` reaches.
-  interface VaultConfigLike {
-    readonly config: Record<string, unknown>;
-    readonly reloadConfig: VaultConfigDebouncerLike;
-    readonly requestSaveConfig: VaultConfigDebouncerLike;
-    readonly saveConfig: () => Promise<void>;
-    readonly setConfig: (key: string, value: unknown) => void;
-  }
-
-  // `vault.reloadConfig` and `vault.requestSaveConfig`: debounced functions on current Obsidian, so they may carry
-  // `cancel`.
-  interface VaultConfigDebouncerLike {
-    readonly cancel?: () => void;
   }
 
   // The window property the installed vault config override is kept on.
@@ -1916,6 +1902,21 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     }
   }
 
+  // Drops a call a debounced member has queued.
+  // `vault.reloadConfig` and `vault.requestSaveConfig` are Obsidian `Debouncer`s on current builds, with `cancel`.
+  // Older builds hold plain functions, so the member is read by name and `cancel` is called only when present.
+  // eslint-disable-next-line unicorn/consistent-function-scoping -- It cannot move to the outer scope: this whole function is serialized via `toString()` and may not reference anything outside itself (L15).
+  function cancelQueuedCall(target: object, name: string): void {
+    const debounced: unknown = Reflect.get(target, name);
+    if (typeof debounced !== 'function') {
+      return;
+    }
+    const cancel: unknown = Reflect.get(debounced, 'cancel');
+    if (typeof cancel === 'function') {
+      cancel.call(debounced);
+    }
+  }
+
   // Shadows each named method with an own property, recording what was there. Returns `null`, having
   // Undone its partial work, when the target refuses a property.
   function replaceMethods(target: object, replacements: Record<string, unknown>): null | SavedClipboardMethod[] {
@@ -1959,11 +1960,10 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     // Record the old one's values as the ones to put back.
     await holderWindow.__obsidianIntegrationTestingVaultConfigOverride?.restore();
 
-    // eslint-disable-next-line no-restricted-syntax -- Approved double cast: probe the vault's config members through a local view.
-    const vault = ns.app.vault as unknown as VaultConfigLike;
+    const vault = ns.app.vault;
     // Obsidian's `reloadConfig` is a debouncer (500 ms) the vault holds as an own property. A reload it
     // Already queued would still run after the replacement below, so it is dropped first.
-    vault.reloadConfig.cancel?.();
+    cancelQueuedCall(vault, 'reloadConfig');
     let heldReloadCount = 0;
     const savedReloadConfig = replaceMethods(vault, {
       reloadConfig(): Promise<void> {
@@ -1983,7 +1983,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
       // eslint-disable-next-line prefer-object-has-own -- `Object.hasOwn` is ES2022; this bootstrap must parse on Chromium 80 (L26).
       isPresent: Object.prototype.hasOwnProperty.call(vault.config, key),
       key,
-      value: vault.config[key]
+      value: vault.getConfig(key as ConfigItem)
     }));
 
     let restorePromise: null | Promise<void> = null;
@@ -1999,12 +1999,12 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     async function restoreValues(): Promise<void> {
       try {
         for (const savedEntry of savedEntries) {
-          vault.setConfig(savedEntry.key, savedEntry.isPresent ? savedEntry.value : undefined);
+          vault.setConfig(savedEntry.key as ConfigItem, savedEntry.isPresent ? savedEntry.value : undefined);
         }
         // Saved before `reloadConfig` is let through, so a reload that runs later finds nothing on disk
         // Newer than memory. The debounced save `setConfig` queued would write the same, so it is dropped.
         await vault.saveConfig();
-        vault.requestSaveConfig.cancel?.();
+        cancelQueuedCall(vault, 'requestSaveConfig');
       } finally {
         restoreMethods(savedReloadConfig ?? []);
         if (holderWindow.__obsidianIntegrationTestingVaultConfigOverride === override) {
@@ -2030,11 +2030,11 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
 
     try {
       for (const [key, value] of Object.entries(values)) {
-        vault.setConfig(key, value);
+        vault.setConfig(key as ConfigItem, value);
       }
       // On disk at once, rather than by the debounced save a second later, which is then dropped.
       await vault.saveConfig();
-      vault.requestSaveConfig.cancel?.();
+      cancelQueuedCall(vault, 'requestSaveConfig');
     } catch (error) {
       await restore();
       throw error;
