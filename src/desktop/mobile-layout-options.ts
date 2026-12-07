@@ -166,9 +166,10 @@ export const DEFAULT_MOBILE_LAYOUT_TIMEOUT_IN_MILLISECONDS = 60_000;
 export const MOBILE_LAYOUT_POLL_INTERVAL_IN_MILLISECONDS = 100;
 
 /**
- * The `window` property set before the switch, which the reload clears.
+ * The member of the harness namespace's page state set before the switch,
+ * which the reload clears along with the whole page.
  */
-export const MOBILE_LAYOUT_RELOAD_MARKER = '__obsidianIntegrationTestingMobileLayoutReloadMarker';
+export const MOBILE_LAYOUT_RELOAD_MARKER = 'mobileLayoutReloadPending';
 
 /**
  * How long the switch script waits before it calls `app.emulateMobile`, so the
@@ -286,13 +287,15 @@ export function buildMobileLayoutProbeExpression(): string {
   return `(function() {
   var app = window.app;
   var body = window.document.body;
+  var namespace = window.__obsidianIntegrationTesting;
+  var pageState = namespace && namespace.state;
   var isStored = false;
   try { isStored = !!window.localStorage.getItem('EmulateMobile'); } catch (e) { isStored = false; }
   return JSON.stringify({
     isLayoutReady: !!(app && app.workspace && app.workspace.layoutReady === true),
     isMobileEmulationStored: isStored,
     isMobileLayout: !!(body && body.classList.contains('is-mobile')),
-    isReloadPending: window[${JSON.stringify(MOBILE_LAYOUT_RELOAD_MARKER)}] === true,
+    isReloadPending: !!pageState && pageState[${JSON.stringify(MOBILE_LAYOUT_RELOAD_MARKER)}] === true,
     widthInPixels: window.innerWidth
   });
 })()`;
@@ -311,7 +314,10 @@ export function buildMobileLayoutSwitchExpression(isOn: boolean): string {
   return `(function() {
   var app = window.app;
   if (!app || typeof app.emulateMobile !== 'function') { return 'missing'; }
-  window[${JSON.stringify(MOBILE_LAYOUT_RELOAD_MARKER)}] = true;
+  var namespace = window.__obsidianIntegrationTesting;
+  if (!namespace) { namespace = {}; window.__obsidianIntegrationTesting = namespace; }
+  if (!namespace.state) { namespace.state = {}; }
+  namespace.state[${JSON.stringify(MOBILE_LAYOUT_RELOAD_MARKER)}] = true;
   window.setTimeout(function() { app.emulateMobile(${String(isOn)}); }, ${String(SWITCH_DELAY_IN_MILLISECONDS)});
   return 'scheduled';
 })()`;

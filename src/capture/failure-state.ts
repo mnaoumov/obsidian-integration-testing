@@ -14,6 +14,7 @@
 
 /* v8 ignore start -- Integration-time code (drives a live Obsidian) covered by integration tests, not unit tests. */
 
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 import type {
   FailureStateConsoleMessage,
@@ -72,12 +73,14 @@ export interface StartFailureStateRecorderParams {
   readonly vaultPath: string;
 }
 
-// The recorder's state is a `window` property, because the install and the read are separate evaluations. The key
-// is spelled out in each closure, which is serialized and cannot reach module scope; the holder is kept local, like
-// every other harness `window` property, so it never leaks into consumer types.
-interface RecorderHolder {
+// The recorder's state is page state in the harness namespace, because the install and the read are separate
+// evaluations. The key is spelled out in each closure, which is serialized and cannot reach module scope; the holder
+// is kept local, like every other holder of the harness namespace, so it never leaks into consumer types.
+type RecorderHolder = PageStateHolder<RecorderPageState>;
+
+interface RecorderPageState {
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The recorder is created on first use and lives on the page.
-  __obsidianIntegrationTestingFailureState?: RecorderState;
+  failureState?: RecorderState;
 }
 
 interface RecorderState {
@@ -118,7 +121,7 @@ export async function readFailureState(params: ReadFailureStateParams): Promise<
         }
 
         // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the failure-state recorder is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-        const recorder = (globalThis as unknown as RecorderHolder).__obsidianIntegrationTestingFailureState;
+        const recorder = (globalThis as unknown as RecorderHolder).__obsidianIntegrationTesting.state.failureState;
         function requireRecorder(): RecorderState {
           if (!recorder) {
             throw new Error('The recorder was not installed in this page: the test started before the worker reached Obsidian, or the page reloaded since.');
@@ -260,7 +263,7 @@ async function installRecorder(transport: ObsidianTransport, vaultPath: string):
     callback({ maxEntryCount }): null {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the failure-state recorder is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
       const holder = globalThis as unknown as RecorderHolder;
-      const existing = holder.__obsidianIntegrationTestingFailureState;
+      const existing = holder.__obsidianIntegrationTesting.state.failureState;
       if (existing) {
         existing.consoleMessages.length = 0;
         existing.notices.length = 0;
@@ -277,7 +280,7 @@ async function installRecorder(transport: ObsidianTransport, vaultPath: string):
         resetAtInMilliseconds: Date.now(),
         runtimeErrors: []
       };
-      holder.__obsidianIntegrationTestingFailureState = state;
+      holder.__obsidianIntegrationTesting.state.failureState = state;
 
       function push<T>(entries: T[], entry: T): void {
         entries.push(entry);

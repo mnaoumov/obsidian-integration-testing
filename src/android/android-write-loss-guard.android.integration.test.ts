@@ -22,6 +22,8 @@ import {
   it
 } from 'vitest';
 
+import type { OptionalPageStateHolder } from '../namespace/page-state.ts';
+
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
 import { TemporaryVault } from '../vault/temporary-vault.ts';
 
@@ -30,8 +32,8 @@ import { TemporaryVault } from '../vault/temporary-vault.ts';
 const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 840_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 120_000;
 
-interface WriteLossGuardHolder {
-  readonly __obsidianIntegrationTestingWriteLossGuard?: WriteLossGuardState;
+interface WriteLossGuardPageState {
+  readonly writeLossGuard?: WriteLossGuardState;
 }
 
 interface WriteLossGuardState {
@@ -45,6 +47,7 @@ interface WriteResult {
 }
 
 describe('Android write-loss guard', () => {
+  type WriteLossGuardHolder = OptionalPageStateHolder<WriteLossGuardPageState>;
   const vault = new TemporaryVault();
 
   beforeAll(async () => {
@@ -59,7 +62,7 @@ describe('Android write-loss guard', () => {
   it('should be installed in the vault the transport opened', async () => {
     const isInstalled = await evalInObsidian({
       callback({ obsidianModule }): boolean {
-        return obsidianModule.Platform.isMobile && !!(globalThis as WriteLossGuardHolder).__obsidianIntegrationTestingWriteLossGuard;
+        return obsidianModule.Platform.isMobile && !!(globalThis as WriteLossGuardHolder).__obsidianIntegrationTesting?.state?.writeLossGuard;
       },
       vaultPath: vault.path
     });
@@ -88,7 +91,7 @@ describe('Android write-loss guard', () => {
           adapter.stat = originalStat;
         }
 
-        const state = (globalThis as WriteLossGuardHolder).__obsidianIntegrationTestingWriteLossGuard;
+        const state = (globalThis as WriteLossGuardHolder).__obsidianIntegrationTesting?.state?.writeLossGuard;
         const rewrites = state?.rewrites ?? [];
         if (state) {
           state.rewrites = [];

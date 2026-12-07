@@ -7,6 +7,8 @@ import {
   it
 } from 'vitest';
 
+import type { OptionalPageStateHolder } from '../namespace/page-state.ts';
+
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
 import { TemporaryVault } from '../vault/temporary-vault.ts';
 import { PageNotSettledError } from './settle-options.ts';
@@ -18,8 +20,8 @@ const CHURN_INTERVAL_IN_MILLISECONDS = 20;
 
 const temporaryVault = new TemporaryVault();
 
-interface SettleWatchProbe {
-  readonly __obsidianIntegrationTestingSettleWatch?: unknown;
+interface SettleWatchProbeState {
+  readonly settleWatch?: unknown;
 }
 
 // Starts an element that changes its text every 20 ms, for `durationInMilliseconds` or for good.
@@ -79,6 +81,7 @@ describe('waitForSettledPage', () => {
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
   it('should name the DOM change when the page never settles', async () => {
+    type SettleWatchProbe = OptionalPageStateHolder<SettleWatchProbeState>;
     await startChurn(null);
     const error: unknown = await waitForSettledPage({ root: '#oit-settle-probe', timeoutInMilliseconds: 1000, vaultPath: temporaryVault.path }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(PageNotSettledError);
@@ -91,7 +94,7 @@ describe('waitForSettledPage', () => {
     expect(
       await evalInObsidian({
         // eslint-disable-next-line no-restricted-syntax -- Approved double cast: reads the harness's own window property.
-        callback: (): boolean => (globalThis as unknown as SettleWatchProbe).__obsidianIntegrationTestingSettleWatch !== undefined,
+        callback: (): boolean => (globalThis as unknown as SettleWatchProbe).__obsidianIntegrationTesting?.state?.settleWatch !== undefined,
         vaultPath: temporaryVault.path
       })
     ).toBe(false);

@@ -13,6 +13,7 @@ import {
   vi
 } from 'vitest';
 
+import type { OptionalPageStateHolder } from '../../namespace/page-state.ts';
 import type { ParentLivenessServer } from './parent-liveness.ts';
 
 import {
@@ -20,11 +21,6 @@ import {
   PARENT_LIVENESS_HOST,
   startParentLivenessServer
 } from './parent-liveness.ts';
-
-/**
- * The renderer `window` property the watchdog stores its live socket on.
- */
-const LIVENESS_FLAG = '__obsidianIntegrationTestingParentLiveness';
 
 /**
  * How many probes the watchdog makes before concluding the harness is gone.
@@ -205,12 +201,22 @@ describe('buildParentLivenessWatchdogExpression', () => {
   it('should report already-armed without opening a second socket', () => {
     const netModule = { connect: vi.fn() };
     const windowStub: WindowStub = {
-      __obsidianIntegrationTestingParentLiveness: {},
+      __obsidianIntegrationTesting: { state: { parentLiveness: {} } },
       require: (): unknown => netModule
     };
 
     expect(evaluateWatchdog(windowStub)).toBe('already-armed');
     expect(netModule.connect).not.toHaveBeenCalled();
+  });
+
+  it('should keep the socket in the page state of a namespace that already exists', () => {
+    const { sockets, windowStub } = createWatchdogWindowStub();
+    const namespace = { fixtures: {}, version: '1.0.0' };
+    windowStub['__obsidianIntegrationTesting'] = namespace;
+
+    expect(evaluateWatchdog(windowStub)).toBe('armed');
+    expect(windowStub['__obsidianIntegrationTesting']).toBe(namespace);
+    expect(readLivenessToken(windowStub)).toBe(sockets[0]);
   });
 
   it('should report unavailable when the renderer has no Node access', () => {
@@ -234,7 +240,7 @@ describe('buildParentLivenessWatchdogExpression', () => {
     const { connectSpy, destroy, sockets, windowStub } = createWatchdogWindowStub();
 
     expect(evaluateWatchdog(windowStub)).toBe('armed');
-    expect(windowStub[LIVENESS_FLAG]).toBe(sockets[0]);
+    expect(readLivenessToken(windowStub)).toBe(sockets[0]);
 
     sockets[0]?.fire('connect');
     sockets[0]?.fire('close');
@@ -246,7 +252,7 @@ describe('buildParentLivenessWatchdogExpression', () => {
     sockets[1]?.fire('connect');
 
     // The probe that answered is the new liveness token.
-    expect(windowStub[LIVENESS_FLAG]).toBe(sockets[1]);
+    expect(readLivenessToken(windowStub)).toBe(sockets[1]);
     expect(destroy).not.toHaveBeenCalled();
   });
 
@@ -405,6 +411,16 @@ function evaluateWatchdog(windowStub: WindowStub): string {
   // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- Evaluating the built expression IS the behavior under test; the source is our own builder.
   const run = new Function('window', `return ${buildParentLivenessWatchdogExpression(STUB_PORT)};`) as (win: WindowStub) => string;
   return run(windowStub);
+}
+
+/**
+ * Reads the socket the watchdog keeps in the harness namespace's page state.
+ *
+ * @param windowStub - The stubbed `window` the watchdog ran against.
+ * @returns The stored liveness socket, or `undefined` when none is stored.
+ */
+function readLivenessToken(windowStub: WindowStub): unknown {
+  return (windowStub as OptionalPageStateHolder<Record<string, unknown>>).__obsidianIntegrationTesting?.state?.['parentLiveness'];
 }
 
 /**

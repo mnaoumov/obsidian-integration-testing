@@ -28,6 +28,8 @@ import {
   it
 } from 'vitest';
 
+import type { OptionalPageStateHolder } from '../../namespace/page-state.ts';
+
 import { evalInObsidian } from '../../eval/eval-in-obsidian.ts';
 import { TemporaryVault } from '../../vault/temporary-vault.ts';
 import { buildParentLivenessWatchdogExpression } from './parent-liveness.ts';
@@ -47,10 +49,12 @@ afterAll(async () => {
 });
 
 /**
- * The renderer `window` property the watchdog stores its socket on.
+ * Where the watchdog stores its socket: the harness namespace's page state.
  */
-interface ParentLivenessHolder {
-  readonly __obsidianIntegrationTestingParentLiveness?: ParentLivenessSocket;
+type ParentLivenessHolder = OptionalPageStateHolder<ParentLivenessPageState>;
+
+interface ParentLivenessPageState {
+  readonly parentLiveness?: ParentLivenessSocket;
 }
 
 /**
@@ -90,7 +94,7 @@ describe('parent-liveness watchdog', () => {
       callback(): WatchdogSocketState {
         // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the watchdog's window property is internal to the harness and deliberately not declared globally.
         const holder = globalThis as unknown as ParentLivenessHolder;
-        const socket = holder.__obsidianIntegrationTestingParentLiveness;
+        const socket = holder.__obsidianIntegrationTesting?.state?.parentLiveness;
         return {
           isArmed: Boolean(socket),
           readyState: socket?.readyState,
@@ -137,19 +141,19 @@ describe('parent-liveness watchdog', () => {
       async callback({ lib }): Promise<ReArmedSocketState> {
         // eslint-disable-next-line no-restricted-syntax -- Approved double cast, same rationale as above.
         const holder = globalThis as unknown as ParentLivenessHolder;
-        const before = holder.__obsidianIntegrationTestingParentLiveness;
+        const before = holder.__obsidianIntegrationTesting?.state?.parentLiveness;
         const beforeLocalPort = before?.localPort;
         const beforeRemotePort = before?.remotePort;
 
         before?.destroy();
         await lib.waitUntil({
           predicate: (): boolean => {
-            const current = holder.__obsidianIntegrationTestingParentLiveness;
+            const current = holder.__obsidianIntegrationTesting?.state?.parentLiveness;
             return current !== before && current?.readyState === 'open';
           }
         });
 
-        const after = holder.__obsidianIntegrationTestingParentLiveness;
+        const after = holder.__obsidianIntegrationTesting?.state?.parentLiveness;
         return {
           afterLocalPort: after?.localPort,
           afterReadyState: after?.readyState,
@@ -178,7 +182,7 @@ async function readRemotePort(): Promise<null | number> {
     callback(): null | number {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast, same rationale as above.
       const holder = globalThis as unknown as ParentLivenessHolder;
-      return holder.__obsidianIntegrationTestingParentLiveness?.remotePort ?? null;
+      return holder.__obsidianIntegrationTesting?.state?.parentLiveness?.remotePort ?? null;
     },
     vaultPath
   });

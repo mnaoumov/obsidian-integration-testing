@@ -28,6 +28,7 @@
 import type { ConfigItem } from '@obsidian-typings/obsidian-public-latest';
 
 import type { EvalInObsidianParams } from '../eval/eval-in-obsidian.ts';
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
@@ -105,18 +106,21 @@ export interface CleanObsidianUiOptions {
   readonly viewHeader?: boolean;
 }
 
-// A `window` property rather than a closure variable: the clean and the restore
-// are two separate evaluations, and the sheet is not serializable. Kept local
-// rather than declared globally, so it never leaks into consumer types.
-interface CleanUiHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Cleaning and restoring the chrome replaces and clears this window state.
-  __obsidianIntegrationTestingCleanUi?: CleanUiRecord | undefined;
-}
+// Page state in the harness namespace rather than a closure variable: the clean
+// and the restore are two separate evaluations, and the sheet is not
+// serializable. Kept local rather than declared globally, so it never leaks
+// into consumer types.
+type CleanUiHolder = PageStateHolder<CleanUiState>;
 
 interface CleanUiRecord {
   readonly collapsedSplits: ('left' | 'right')[];
   readonly configs: SavedConfig[];
   readonly sheet: CSSStyleSheet | null;
+}
+
+interface CleanUiState {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Cleaning and restoring the chrome replaces and clears this state.
+  cleanUi?: CleanUiRecord | undefined;
 }
 
 interface SavedConfig {
@@ -196,7 +200,7 @@ export async function cleanObsidianUi(options?: CleanObsidianUiOptions): Promise
         }
       }
 
-      holder.__obsidianIntegrationTestingCleanUi = { collapsedSplits, configs, sheet };
+      holder.__obsidianIntegrationTesting.state.cleanUi = { collapsedSplits, configs, sheet };
     },
     input: {
       hideInlineTitle: inlineTitle,
@@ -228,11 +232,11 @@ async function restoreCleanUi(transport: ObsidianTransport | undefined, vaultPat
     async callback({ app }): Promise<void> {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the clean-UI record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
       const holder = globalThis as unknown as CleanUiHolder;
-      const record = holder.__obsidianIntegrationTestingCleanUi;
+      const record = holder.__obsidianIntegrationTesting.state.cleanUi;
       if (!record) {
         return;
       }
-      holder.__obsidianIntegrationTestingCleanUi = undefined;
+      holder.__obsidianIntegrationTesting.state.cleanUi = undefined;
 
       for (const saved of record.configs) {
         // `undefined` is not a no-op: `setConfig` deletes the key for it, which

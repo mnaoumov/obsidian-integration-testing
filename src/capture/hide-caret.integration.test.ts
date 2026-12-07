@@ -53,17 +53,15 @@ afterAll(async () => {
 
 afterEach(async () => {
   await evalInObsidian({
-    callback({ app }): void {
+    callback({ app, fixtures }): void {
       // Closed through Obsidian rather than torn out of the DOM: a modal removed by
       // hand stays on Obsidian's own books, and the editor opened after it then
       // holds focus without ever blinking its caret, which hides the defect the
       // editor case exists to show.
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the probe modal is this suite's own Window property, kept local rather than declared globally.
-      const holder = globalThis as unknown as ProbeModalHolder;
-      holder.__hideCaretProbeSuggest?.close();
-      holder.__hideCaretProbeModal?.close();
-      holder.__hideCaretProbeSuggest = undefined;
-      holder.__hideCaretProbeModal = undefined;
+      fixtures.hideCaretProbeSuggest?.close();
+      fixtures.hideCaretProbeModal?.close();
+      fixtures.hideCaretProbeSuggest = undefined;
+      fixtures.hideCaretProbeModal = undefined;
       app.workspace.detachLeavesOfType('markdown');
     },
     vaultPath: temporaryVault.path
@@ -154,11 +152,15 @@ interface InputState {
   readonly openSuggesterCount: number;
 }
 
-interface ProbeModalHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test installs and clears its modal probe.
-  __hideCaretProbeModal?: Modal | undefined;
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test installs and clears its suggestion probe.
-  __hideCaretProbeSuggest?: AbstractInputSuggest<string> | undefined;
+// The probes live in the harness's per-test fixture record rather than as
+// `window` properties of this suite's own.
+declare module '../eval/eval-in-obsidian.ts' {
+  interface IntegrationTestingFixtures {
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test installs and clears its modal probe.
+    hideCaretProbeModal?: Modal | undefined;
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test installs and clears its suggestion probe.
+    hideCaretProbeSuggest?: AbstractInputSuggest<string> | undefined;
+  }
 }
 
 /**
@@ -284,7 +286,7 @@ async function openFocusedEditor(): Promise<void> {
  */
 async function openModalInput(): Promise<void> {
   await evalInObsidian({
-    async callback({ app, lib: { pressKey, waitUntil }, obsidianModule }): Promise<void> {
+    async callback({ app, fixtures, lib: { pressKey, waitUntil }, obsidianModule }): Promise<void> {
       class TestSuggest extends obsidianModule.AbstractInputSuggest<string> {
         public override renderSuggestion(value: string, el: HTMLElement): void {
           el.setText(value);
@@ -299,10 +301,8 @@ async function openModalInput(): Promise<void> {
       modal.open();
       const inputEl = modal.contentEl.createEl('input', { cls: 'hide-caret-probe', type: 'text' });
       const suggest = new TestSuggest(app, inputEl);
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the probe modal is this suite's own Window property, kept local rather than declared globally.
-      const holder = globalThis as unknown as ProbeModalHolder;
-      holder.__hideCaretProbeModal = modal;
-      holder.__hideCaretProbeSuggest = suggest;
+      fixtures.hideCaretProbeModal = modal;
+      fixtures.hideCaretProbeSuggest = suggest;
       inputEl.focus();
       await pressKey({ key: 'a' });
       await waitUntil({

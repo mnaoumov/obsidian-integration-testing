@@ -28,6 +28,7 @@ import type {
   EvalInObsidianParams,
   GenericObject
 } from '../eval/eval-in-obsidian.ts';
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
@@ -89,15 +90,18 @@ export interface AssertObsidianThemeUnchangedParams {
  */
 export type ObsidianTheme = 'dark' | 'light';
 
-// A `window` property rather than a closure variable: the apply and the check
+// Page state in the harness namespace rather than a closure variable: the apply and the check
 // are separate evaluations. Spelled out in the holder rather than shared through
 // a constant, because a closure is serialized and cannot reach module scope.
 //
-// Kept local rather than declared globally, like every other holder of a
-// harness `window` property, so it never leaks into consumer types.
-interface AppliedThemeHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Applying a theme updates the window marker.
-  __obsidianIntegrationTestingAppliedTheme?: ObsidianTheme | undefined;
+// Kept in the harness namespace's page state, which every `evalInObsidian`
+// callback runs beside. Kept local rather than declared globally, like every
+// other holder of the harness namespace, so it never leaks into consumer types.
+type AppliedThemeHolder = PageStateHolder<AppliedThemeState>;
+
+interface AppliedThemeState {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Applying a theme updates the marker.
+  appliedTheme?: ObsidianTheme | undefined;
 }
 
 interface ApplyThemeInput extends GenericObject {
@@ -149,7 +153,7 @@ export async function applyObsidianTheme(params: ApplyObsidianThemeParams): Prom
       });
 
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the applied theme is this helper's own Window property, kept local rather than declared globally.
-      (globalThis as unknown as AppliedThemeHolder).__obsidianIntegrationTestingAppliedTheme = requestedTheme;
+      (globalThis as unknown as AppliedThemeHolder).__obsidianIntegrationTesting.state.appliedTheme = requestedTheme;
       return undefined;
     },
     input: {
@@ -182,7 +186,7 @@ export async function assertObsidianThemeUnchanged(params: AssertObsidianThemeUn
   const mismatch = await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, null | string>>({
     callback(): null | string {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the applied theme is this helper's own Window property, kept local rather than declared globally.
-      const appliedTheme = (globalThis as unknown as AppliedThemeHolder).__obsidianIntegrationTestingAppliedTheme;
+      const appliedTheme = (globalThis as unknown as AppliedThemeHolder).__obsidianIntegrationTesting.state.appliedTheme;
       if (appliedTheme === undefined || document.body.classList.contains(`theme-${appliedTheme}`)) {
         return null;
       }

@@ -127,8 +127,18 @@ const RECONNECT_DELAY_IN_MILLISECONDS = 250;
  */
 export function buildParentLivenessWatchdogExpression(port: number): string {
   return `(function() {
-  var FLAG = '__obsidianIntegrationTestingParentLiveness';
-  if (window[FLAG]) { return 'already-armed'; }
+  /*
+   * The socket is kept in the harness namespace's page state, which a later
+   * bootstrap carries over. This runs before the first bootstrap, so it creates
+   * the namespace and its state when the page has none yet.
+   */
+  var NAMESPACE = '__obsidianIntegrationTesting';
+  var FLAG = 'parentLiveness';
+  var namespace = window[NAMESPACE];
+  if (!namespace) { namespace = {}; window[NAMESPACE] = namespace; }
+  var state = namespace.state;
+  if (!state) { state = {}; namespace.state = state; }
+  if (state[FLAG]) { return 'already-armed'; }
   var net;
   try {
     net = window.require('node:net');
@@ -144,7 +154,7 @@ export function buildParentLivenessWatchdogExpression(port: number): string {
   var RECONNECT_ATTEMPT_LIMIT = ${String(RECONNECT_ATTEMPT_LIMIT)};
   var RECONNECT_DELAY_IN_MILLISECONDS = ${String(RECONNECT_DELAY_IN_MILLISECONDS)};
   var socket = net.connect(PORT, HOST);
-  window[FLAG] = socket;
+  state[FLAG] = socket;
   var isConnected = false;
   socket.on('connect', function() { isConnected = true; });
   socket.on('error', function() { /* The close handler below decides what an error meant. */ });
@@ -162,7 +172,7 @@ export function buildParentLivenessWatchdogExpression(port: number): string {
     probe.on('connect', function() {
       /* Someone is still listening, so the harness is alive. This is the new token. */
       didConnect = true;
-      window[FLAG] = probe;
+      state[FLAG] = probe;
       probe.on('close', function() { reconnect(1); });
     });
     probe.on('error', function() {

@@ -41,6 +41,7 @@ import type {
   TransportEvalOptions
 } from '../transport/transport.ts';
 import type { LibResolver } from './lib-registry.ts';
+import type { OptionalPageStateHolder } from './page-state.ts';
 
 import {
   MOBILE_INPUT_BINDING_NAME,
@@ -140,6 +141,14 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     readonly fixtures: Record<string, unknown>;
     readonly libResolvers: LibResolver[];
     readonly obsidianModule?: unknown;
+
+    /**
+     * The harness's own page state: what a helper installs on the page and reads back in a later evaluation,
+     * such as the in-memory clipboard or the parent-liveness socket. The harness keeps every page global of
+     * its own here rather than as a top-level `window` property. Unlike `fixtures` it is not emptied after a
+     * test, and a re-bootstrap keeps it, since some of it is set before the first bootstrap.
+     */
+    readonly state: Record<string, unknown>;
     readonly version: string;
   }
 
@@ -418,11 +427,8 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     readonly clipboard?: object;
   }
 
-  // A window, with the property its installed in-memory clipboard is kept on, and the `require` Obsidian
-  // Desktop gives it.
+  // A window, with the `require` Obsidian Desktop gives it.
   interface InMemoryClipboardHolderWindow extends Window {
-    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: the installed clipboard is set and deleted here.
-    __obsidianIntegrationTestingInMemoryClipboard?: InMemoryClipboard;
     readonly ClipboardItem: typeof ClipboardItem;
     readonly require?: (id: string) => unknown;
   }
@@ -436,10 +442,12 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     readonly writtenTexts: string[];
   }
 
-  // The window property the installed vault config override is kept on.
-  interface VaultConfigOverrideHolder {
+  // The members of the harness page state this bootstrap installs.
+  interface PageState {
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: the installed clipboard is set and deleted here.
+    inMemoryClipboard?: InMemoryClipboard;
     // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: the installed override is set and deleted here.
-    __obsidianIntegrationTestingVaultConfigOverride?: VaultConfigOverride;
+    vaultConfigOverride?: VaultConfigOverride;
   }
 
   // A method the in-memory clipboard (or the vault config override) shadowed, and the own property that
@@ -542,6 +550,9 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
   // A probe plugin may have created the namespace holding only `fixtures` before the first bootstrap (L104).
   const existingFixtures = holder.__obsidianIntegrationTesting?.fixtures ?? {};
   const existingObsidianModule = holder.__obsidianIntegrationTesting?.obsidianModule;
+  // Helpers that run without a bootstrap (the parent-liveness watchdog, the Android write-loss guard) set
+  // Page state before the first one, so it is carried over like `fixtures`.
+  const existingState = holder.__obsidianIntegrationTesting?.state ?? {};
   // Warn at most once per bootstrap that `obsidianModule` is `null` on this version.
   let hasWarnedMissingObsidianModule = false;
   // The resolution in flight, so concurrent first calls share one temporary plugin.
@@ -746,6 +757,8 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
       await this.ensureLayoutReady();
       localStorage.setItem(params.key, params.value);
     },
+
+    state: existingState,
 
     // The same function objects `evalWrapper` puts in a closure's `lib` bag — deliberately not re-derived
     // and not wrapped, so `@mnaoumov/obsidian-lib` gets exactly the harness's behavior on both platforms.
@@ -1778,7 +1791,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
 
   function getInMemoryClipboard(clipboardOptions?: GetInMemoryClipboardOptions): InMemoryClipboard | null {
     const targetWindow = (clipboardOptions?.window ?? globalThis) as InMemoryClipboardHolderWindow;
-    return targetWindow.__obsidianIntegrationTestingInMemoryClipboard ?? null;
+    return getPageState(targetWindow).inMemoryClipboard ?? null;
   }
 
   function useInMemoryClipboard(clipboardOptions?: UseInMemoryClipboardOptions): InMemoryClipboard {
@@ -1786,7 +1799,8 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
 
     // A clipboard a failed test left installed must not answer the next one, and two installs must not
     // Stack, where the second would save the first's fakes as the "originals" it restores.
-    targetWindow.__obsidianIntegrationTestingInMemoryClipboard?.restore();
+    const pageState = getPageState(targetWindow);
+    pageState.inMemoryClipboard?.restore();
 
     const state: InMemoryClipboardState = {
       html: clipboardOptions?.html ?? '',
@@ -1877,8 +1891,8 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
       isRestored = true;
       restoreMethods(electronSavedMethods ?? []);
       restoreMethods(navigatorSavedMethods ?? []);
-      if (targetWindow.__obsidianIntegrationTestingInMemoryClipboard === clipboard) {
-        delete targetWindow.__obsidianIntegrationTestingInMemoryClipboard;
+      if (pageState.inMemoryClipboard === clipboard) {
+        delete pageState.inMemoryClipboard;
       }
     }
 
@@ -1900,7 +1914,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
       Object.defineProperty(clipboardBase, Symbol.dispose, { configurable: true, value: restore });
     }
     const clipboard = clipboardBase as InMemoryClipboard;
-    targetWindow.__obsidianIntegrationTestingInMemoryClipboard = clipboard;
+    pageState.inMemoryClipboard = clipboard;
     return clipboard;
   }
 
@@ -1966,21 +1980,33 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     }
   }
 
-  function getVaultConfigOverrideHolder(): VaultConfigOverrideHolder {
-    // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the holder property is our internal Window augmentation, kept local so it does not leak into consumer types.
-    return globalThis as unknown as VaultConfigOverrideHolder;
+  /**
+   * The harness page state of a window, under its namespace. A popout window was never bootstrapped, so its
+   * namespace and state are created here when missing.
+   *
+   * @param targetWindow - The window whose page state is wanted.
+   * @returns The window's page state.
+   */
+  function getPageState(targetWindow: object): PageState {
+    // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the namespace is our internal Window augmentation, kept local so it does not leak into consumer types.
+    const stateHolder = targetWindow as unknown as OptionalPageStateHolder<PageState>;
+    const namespace = stateHolder.__obsidianIntegrationTesting ?? {};
+    stateHolder.__obsidianIntegrationTesting = namespace;
+    const pageState = namespace.state ?? {};
+    namespace.state = pageState;
+    return pageState;
   }
 
   function getVaultConfigOverride(): null | VaultConfigOverride {
-    return getVaultConfigOverrideHolder().__obsidianIntegrationTestingVaultConfigOverride ?? null;
+    return getPageState(globalThis).vaultConfigOverride ?? null;
   }
 
   async function useVaultConfig(vaultConfigParams: UseVaultConfigParams): Promise<VaultConfigOverride> {
-    const holderWindow = getVaultConfigOverrideHolder();
+    const pageState = getPageState(globalThis);
 
     // An override a failed test left installed must not stack under a new one, where the new one would
     // Record the old one's values as the ones to put back.
-    await holderWindow.__obsidianIntegrationTestingVaultConfigOverride?.restore();
+    await pageState.vaultConfigOverride?.restore();
 
     const vault = ns.app.vault;
     // Obsidian's `reloadConfig` is a debouncer (500 ms) the vault holds as an own property. A reload it
@@ -2029,8 +2055,8 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         cancelQueuedCall(vault, 'requestSaveConfig');
       } finally {
         restoreMethods(savedReloadConfig ?? []);
-        if (holderWindow.__obsidianIntegrationTestingVaultConfigOverride === override) {
-          delete holderWindow.__obsidianIntegrationTestingVaultConfigOverride;
+        if (pageState.vaultConfigOverride === override) {
+          delete pageState.vaultConfigOverride;
         }
       }
     }
@@ -2048,7 +2074,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     }
     const override = overrideBase as VaultConfigOverride;
     // eslint-disable-next-line require-atomic-updates -- Deliberately replaces whatever override was installed: the previous one was restored above.
-    holderWindow.__obsidianIntegrationTestingVaultConfigOverride = override;
+    pageState.vaultConfigOverride = override;
 
     try {
       for (const [key, value] of Object.entries(values)) {

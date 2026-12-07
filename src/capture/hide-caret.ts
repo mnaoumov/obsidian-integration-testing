@@ -34,6 +34,7 @@
 /* v8 ignore start -- Integration-time code (drives a live Obsidian) covered by integration tests, not unit tests. */
 
 import type { EvalInObsidianParams } from '../eval/eval-in-obsidian.ts';
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
@@ -77,21 +78,21 @@ export interface HideCaretOptions {
   readonly vaultPath?: string;
 }
 
-// A `window` property rather than a closure variable: the hide and the restore
+interface HiddenCaretRecord {
+  readonly el: HTMLElement;
+  readonly previousCaretColor: string;
+}
+
+// Page state in the harness namespace rather than a closure variable: the hide and the restore
 // are two separate evaluations, and the element is not serializable. The key is
 // spelled out in the holder rather than shared through a constant, because a
 // closure is serialized and cannot reach module scope.
 //
-// Kept local rather than declared globally, like every other holder of a
-// harness `window` property, so it never leaks into consumer types.
-interface HiddenCaretHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Hiding and restoring the caret replaces and clears this window state.
-  __obsidianIntegrationTestingHiddenCaret?: HiddenCaretRecord | undefined;
-}
-
-interface HiddenCaretRecord {
-  readonly el: HTMLElement;
-  readonly previousCaretColor: string;
+// Kept local rather than declared globally, like every other holder of the
+// harness namespace, so it never leaks into consumer types.
+interface HiddenCaretState {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Hiding and restoring the caret replaces and clears this state.
+  hiddenCaret?: HiddenCaretRecord | undefined;
 }
 
 /**
@@ -122,13 +123,13 @@ export async function hideCaret(options?: HideCaretOptions): Promise<HiddenCaret
       }
 
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the hidden-caret record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-      const holder = globalThis as unknown as HiddenCaretHolder;
-      const existing = holder.__obsidianIntegrationTestingHiddenCaret;
+      const holder = globalThis as unknown as PageStateHolder<HiddenCaretState>;
+      const existing = holder.__obsidianIntegrationTesting.state.hiddenCaret;
       if (existing?.el !== activeEl) {
         // A hide that was never restored, on an element that has since lost
         // focus: put that one back rather than orphan it invisible.
         existing?.el.setCssStyles({ caretColor: existing.previousCaretColor });
-        holder.__obsidianIntegrationTestingHiddenCaret = {
+        holder.__obsidianIntegrationTesting.state.hiddenCaret = {
           el: activeEl,
           previousCaretColor: activeEl.style.caretColor
         };
@@ -151,14 +152,14 @@ export async function hideCaret(options?: HideCaretOptions): Promise<HiddenCaret
       await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, void>>({
         callback(): void {
           // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the hidden-caret record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-          const holder = globalThis as unknown as HiddenCaretHolder;
-          const record = holder.__obsidianIntegrationTestingHiddenCaret;
+          const holder = globalThis as unknown as PageStateHolder<HiddenCaretState>;
+          const record = holder.__obsidianIntegrationTesting.state.hiddenCaret;
           if (!record) {
             return;
           }
 
           record.el.setCssStyles({ caretColor: record.previousCaretColor });
-          holder.__obsidianIntegrationTestingHiddenCaret = undefined;
+          holder.__obsidianIntegrationTesting.state.hiddenCaret = undefined;
         },
         transport,
         vaultPath

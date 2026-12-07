@@ -40,6 +40,7 @@ import type {
   EvalInObsidianParams,
   GenericObject
 } from '../eval/eval-in-obsidian.ts';
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 import type {
   FocusWalkStartFailure,
@@ -134,15 +135,17 @@ type FocusWalkStartInput = {
 
 type FocusWalkStartOutcome = 'no-root' | 'ok' | FocusWalkStartFailure;
 
-// A `window` property rather than a closure variable: the walk and the pixel
-// comparison span several evaluations, and elements are not serializable. Kept
-// local rather than declared globally, like every other holder of a harness
-// `window` property, so it never leaks into consumer types.
-interface LayoutCheckHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- A pixel comparison sets and clears this window state.
-  __obsidianIntegrationTestingLayoutPixel?: LayoutPixelRecord | undefined;
+// Page state in the harness namespace rather than a closure variable: the walk
+// and the pixel comparison span several evaluations, and elements are not
+// serializable. Kept local rather than declared globally, like every other
+// holder of the harness namespace, so it never leaks into consumer types.
+type LayoutCheckHolder = PageStateHolder<LayoutCheckState>;
+
+interface LayoutCheckState {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- A pixel comparison sets and clears this state.
+  layoutPixel?: LayoutPixelRecord | undefined;
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Each walk starts a fresh visited set.
-  __obsidianIntegrationTestingLayoutSeen?: undefined | WeakSet<Element>;
+  layoutSeen?: undefined | WeakSet<Element>;
 }
 
 interface LayoutFindings {
@@ -295,11 +298,11 @@ async function checkIsPixelStepApplied(target: TransportTarget, step: PixelStep)
         const sheet = new CSSStyleSheet();
         sheet.replaceSync('*, *::before, *::after { transition: none !important; animation: none !important; }');
         document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-        holder.__obsidianIntegrationTestingLayoutPixel = { el, sheet };
+        holder.__obsidianIntegrationTesting.state.layoutPixel = { el, sheet };
         return true;
       }
 
-      const record = holder.__obsidianIntegrationTestingLayoutPixel;
+      const record = holder.__obsidianIntegrationTesting.state.layoutPixel;
       if (!record) {
         return false;
       }
@@ -311,7 +314,7 @@ async function checkIsPixelStepApplied(target: TransportTarget, step: PixelStep)
 
       record.el.focus({ focusVisible: true } as FocusOptions);
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== record.sheet);
-      holder.__obsidianIntegrationTestingLayoutPixel = undefined;
+      holder.__obsidianIntegrationTesting.state.layoutPixel = undefined;
       return document.activeElement === record.el;
     },
     input: { step }
@@ -546,8 +549,8 @@ async function readFocusStop(target: TransportTarget, input: FocusStopInput): Pr
 
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the layout-check record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
       const holder = globalThis as unknown as LayoutCheckHolder;
-      const seen = holder.__obsidianIntegrationTestingLayoutSeen ?? new WeakSet<Element>();
-      holder.__obsidianIntegrationTestingLayoutSeen = seen;
+      const seen = holder.__obsidianIntegrationTesting.state.layoutSeen ?? new WeakSet<Element>();
+      holder.__obsidianIntegrationTesting.state.layoutSeen = seen;
       const isRepeat = seen.has(el);
       seen.add(el);
 
@@ -729,7 +732,7 @@ async function startFocusWalk(target: TransportTarget, input: FocusWalkStartInpu
 
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the layout-check record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
       const holder = globalThis as unknown as LayoutCheckHolder;
-      holder.__obsidianIntegrationTestingLayoutSeen = new WeakSet<Element>();
+      holder.__obsidianIntegrationTesting.state.layoutSeen = new WeakSet<Element>();
       return 'ok';
     },
     input

@@ -22,6 +22,7 @@ import type { Except } from 'type-fest';
 import process from 'node:process';
 
 import type { GenericObject } from '../eval/eval-in-obsidian.ts';
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 import type { EnablePluginResult } from './enable-plugin.ts';
 
@@ -131,12 +132,12 @@ interface DisableInput extends GenericObject {
   readonly shouldRemoveDataJson: boolean;
 }
 
-// A `window` property rather than a closure variable: the WeakRef has to outlive the evaluation that made it, across
-// the garbage collection, and a WeakRef is not serializable. Kept local, like every other holder of a harness
-// `window` property, so it never leaks into consumer types.
-interface LeakProbeHolder {
+// Page state in the harness namespace rather than a closure variable: the WeakRef has to outlive the evaluation that
+// made it, across the garbage collection, and a WeakRef is not serializable. Kept local, like every other holder of
+// the harness namespace, so it never leaks into consumer types.
+interface LeakProbeState {
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The probe is set by one evaluation and cleared by a later one.
-  __obsidianIntegrationTestingLeakProbe?: undefined | WeakRef<object>;
+  leakProbe?: undefined | WeakRef<object>;
 }
 
 interface PluginIdInput extends GenericObject {
@@ -172,7 +173,7 @@ export async function detectPluginUnloadLeak(params: DetectPluginUnloadLeakParam
       }
 
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the leak probe is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-      (globalThis as unknown as LeakProbeHolder).__obsidianIntegrationTestingLeakProbe = new WeakRef(plugin);
+      (globalThis as unknown as PageStateHolder<LeakProbeState>).__obsidianIntegrationTesting.state.leakProbe = new WeakRef(plugin);
       await app.plugins.disablePlugin(id);
     },
     input: { pluginId },
@@ -190,7 +191,7 @@ export async function detectPluginUnloadLeak(params: DetectPluginUnloadLeakParam
       isCollected = await evalInObsidian<Record<string, never>, boolean>({
         callback(): boolean {
           // eslint-disable-next-line no-restricted-syntax -- Approved double cast: see the probe's write above.
-          return (globalThis as unknown as LeakProbeHolder).__obsidianIntegrationTestingLeakProbe?.deref() === undefined;
+          return (globalThis as unknown as PageStateHolder<LeakProbeState>).__obsidianIntegrationTesting.state.leakProbe?.deref() === undefined;
         },
         transport,
         vaultPath
@@ -200,7 +201,7 @@ export async function detectPluginUnloadLeak(params: DetectPluginUnloadLeakParam
     await evalInObsidian<Record<string, never>, undefined>({
       callback(): undefined {
         // eslint-disable-next-line no-restricted-syntax -- Approved double cast: see the probe's write above.
-        delete (globalThis as unknown as LeakProbeHolder).__obsidianIntegrationTestingLeakProbe;
+        delete (globalThis as unknown as PageStateHolder<LeakProbeState>).__obsidianIntegrationTesting.state.leakProbe;
       },
       transport,
       vaultPath
