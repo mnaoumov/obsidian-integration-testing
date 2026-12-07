@@ -28,6 +28,7 @@
 /* v8 ignore start -- Integration-time code (drives a live Obsidian) covered by integration tests, not unit tests. */
 
 import type { EvalInObsidianParams } from '../eval/eval-in-obsidian.ts';
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
@@ -73,18 +74,19 @@ export interface FrozenAnimations {
   readonly restore: () => Promise<void>;
 }
 
-// A `window` property rather than a closure variable: the freeze and the
-// release are two separate evaluations, and the sheet and the animations are
-// not serializable. Kept local rather than declared globally, like every other
-// holder of a harness `window` property, so it never leaks into consumer types.
-interface FrozenAnimationsHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Freezing and releasing replaces and clears this window state.
-  __obsidianIntegrationTestingFrozenAnimations?: FrozenAnimationsRecord | undefined;
-}
-
 interface FrozenAnimationsRecord {
   readonly paused: Animation[];
   readonly sheet: CSSStyleSheet;
+}
+
+// Page state in the harness namespace rather than a closure variable: the
+// freeze and the release are two separate evaluations, and the sheet and the
+// animations are not serializable. Kept local rather than declared globally,
+// like every other holder of the harness namespace, so it never leaks into
+// consumer types.
+interface FrozenAnimationsState {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Freezing and releasing replaces and clears this state.
+  frozenAnimations?: FrozenAnimationsRecord | undefined;
 }
 
 /**
@@ -103,8 +105,8 @@ export async function freezeAnimations(options?: FreezeAnimationsOptions): Promi
   const counts = await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, FreezeCounts>>({
     async callback(): Promise<FreezeCounts> {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the frozen-animations record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-      const holder = globalThis as unknown as FrozenAnimationsHolder;
-      const existing = holder.__obsidianIntegrationTestingFrozenAnimations;
+      const holder = globalThis as unknown as PageStateHolder<FrozenAnimationsState>;
+      const existing = holder.__obsidianIntegrationTesting.state.frozenAnimations;
       if (existing) {
         document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== existing.sheet);
         for (const animation of existing.paused) {
@@ -116,7 +118,7 @@ export async function freezeAnimations(options?: FreezeAnimationsOptions): Promi
       sheet.replaceSync('*, *::before, *::after { transition: none !important; }');
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
       const paused: Animation[] = [];
-      holder.__obsidianIntegrationTestingFrozenAnimations = { paused, sheet };
+      holder.__obsidianIntegrationTesting.state.frozenAnimations = { paused, sheet };
 
       let finishedCount = 0;
       for (const animation of document.getAnimations()) {
@@ -170,8 +172,8 @@ export async function freezeAnimations(options?: FreezeAnimationsOptions): Promi
       await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, void>>({
         callback(): void {
           // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the frozen-animations record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-          const holder = globalThis as unknown as FrozenAnimationsHolder;
-          const record = holder.__obsidianIntegrationTestingFrozenAnimations;
+          const holder = globalThis as unknown as PageStateHolder<FrozenAnimationsState>;
+          const record = holder.__obsidianIntegrationTesting.state.frozenAnimations;
           if (!record) {
             return;
           }
@@ -180,7 +182,7 @@ export async function freezeAnimations(options?: FreezeAnimationsOptions): Promi
           for (const animation of record.paused) {
             animation.play();
           }
-          holder.__obsidianIntegrationTestingFrozenAnimations = undefined;
+          holder.__obsidianIntegrationTesting.state.frozenAnimations = undefined;
         },
         transport,
         vaultPath

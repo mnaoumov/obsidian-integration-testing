@@ -28,6 +28,7 @@
 /* v8 ignore start -- Integration-time code (drives a live Obsidian) covered by integration tests, not unit tests. */
 
 import type { EvalInObsidianParams } from '../eval/eval-in-obsidian.ts';
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
@@ -74,15 +75,18 @@ export interface FrozenObsidianTime {
   readonly timestamp: number;
 }
 
-// The original `Date`, kept on the window so the restore (a separate
-// evaluation) can put it back, and so a second freeze wraps the original rather
-// than the first freeze's proxy. Kept local rather than declared globally, so
-// it never leaks into consumer types.
-interface FrozenTimeHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Freezing and restoring the clock replaces and clears this window state.
-  __obsidianIntegrationTestingOriginalDate?: DateConstructor | undefined;
+// The original `Date`, kept in the harness namespace's page state so the
+// restore (a separate evaluation) can put it back, and so a second freeze wraps
+// the original rather than the first freeze's proxy. Kept local rather than
+// declared globally, so it never leaks into consumer types.
+interface FrozenTimeHolder extends PageStateHolder<FrozenTimeState> {
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Freezing and restoring the clock replaces this window state.
   Date: DateConstructor;
+}
+
+interface FrozenTimeState {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Freezing and restoring the clock replaces and clears this state.
+  originalDate?: DateConstructor | undefined;
 }
 
 /**
@@ -104,8 +108,8 @@ export async function freezeObsidianTime(params: FreezeObsidianTimeParams): Prom
     callback({ timestamp: frozenTimestamp }): void {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the original-Date record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
       const holder = globalThis as unknown as FrozenTimeHolder;
-      const OriginalDate = holder.__obsidianIntegrationTestingOriginalDate ?? holder.Date;
-      holder.__obsidianIntegrationTestingOriginalDate = OriginalDate;
+      const OriginalDate = holder.__obsidianIntegrationTesting.state.originalDate ?? holder.Date;
+      holder.__obsidianIntegrationTesting.state.originalDate = OriginalDate;
       function now(): number {
         return frozenTimestamp;
       }
@@ -139,12 +143,12 @@ export async function freezeObsidianTime(params: FreezeObsidianTimeParams): Prom
         callback(): void {
           // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the original-Date record is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
           const holder = globalThis as unknown as FrozenTimeHolder;
-          const originalDate = holder.__obsidianIntegrationTestingOriginalDate;
+          const originalDate = holder.__obsidianIntegrationTesting.state.originalDate;
           if (!originalDate) {
             return;
           }
           holder.Date = originalDate;
-          holder.__obsidianIntegrationTestingOriginalDate = undefined;
+          holder.__obsidianIntegrationTesting.state.originalDate = undefined;
         },
         transport,
         vaultPath

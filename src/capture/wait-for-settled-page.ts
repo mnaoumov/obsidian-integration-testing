@@ -33,6 +33,7 @@
 
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import type { PageStateHolder } from '../namespace/page-state.ts';
 import type { ObsidianTransport } from '../transport/transport.ts';
 import type {
   PageSettleState,
@@ -74,12 +75,15 @@ interface SettleWatch {
   readonly root: Element;
 }
 
-// A `window` property rather than a closure variable: the watch spans several
-// evaluations. Kept local rather than declared globally, like every other
-// holder of a harness `window` property, so it never leaks into consumer types.
-interface SettleWatchHolder {
+// Page state in the harness namespace rather than a closure variable: the watch
+// spans several evaluations. Kept local rather than declared globally, like
+// every other holder of the harness namespace, so it never leaks into consumer
+// types.
+type SettleWatchHolder = PageStateHolder<SettleWatchState>;
+
+interface SettleWatchState {
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Each wait installs and removes the watch.
-  __obsidianIntegrationTestingSettleWatch?: SettleWatch | undefined;
+  settleWatch?: SettleWatch | undefined;
 }
 
 interface TransportTarget {
@@ -120,18 +124,18 @@ export async function waitForSettledPage(options: WaitForSettledPageOptions = {}
     callback({ rootSelector }): boolean {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the settle watch is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
       const holder = globalThis as unknown as SettleWatchHolder;
-      holder.__obsidianIntegrationTestingSettleWatch?.observer.disconnect();
-      delete holder.__obsidianIntegrationTestingSettleWatch;
+      holder.__obsidianIntegrationTesting.state.settleWatch?.observer.disconnect();
+      delete holder.__obsidianIntegrationTesting.state.settleWatch;
       const element = rootSelector === null ? document.body : document.querySelector(rootSelector);
       if (!element) {
         return false;
       }
       const observer = new MutationObserver(() => {
-        if (holder.__obsidianIntegrationTestingSettleWatch) {
-          holder.__obsidianIntegrationTestingSettleWatch.lastChange = performance.now();
+        if (holder.__obsidianIntegrationTesting.state.settleWatch) {
+          holder.__obsidianIntegrationTesting.state.settleWatch.lastChange = performance.now();
         }
       });
-      holder.__obsidianIntegrationTestingSettleWatch = { lastChange: performance.now(), observer, root: element };
+      holder.__obsidianIntegrationTesting.state.settleWatch = { lastChange: performance.now(), observer, root: element };
       observer.observe(element, { attributes: true, characterData: true, childList: true, subtree: true });
       return true;
     },
@@ -177,7 +181,7 @@ async function readSettleState(target: TransportTarget): Promise<PageSettleState
     ...target,
     callback(): PageSettleState {
       // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the settle watch is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-      const watch = (globalThis as unknown as SettleWatchHolder).__obsidianIntegrationTestingSettleWatch;
+      const watch = (globalThis as unknown as SettleWatchHolder).__obsidianIntegrationTesting.state.settleWatch;
       if (!watch) {
         return { incompleteImageCount: 0, isFontLoading: false, sinceLastChangeInMilliseconds: null };
       }
@@ -203,8 +207,8 @@ async function stopSettleWatch(target: TransportTarget): Promise<void> {
       callback(): void {
         // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the settle watch is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
         const holder = globalThis as unknown as SettleWatchHolder;
-        holder.__obsidianIntegrationTestingSettleWatch?.observer.disconnect();
-        delete holder.__obsidianIntegrationTestingSettleWatch;
+        holder.__obsidianIntegrationTesting.state.settleWatch?.observer.disconnect();
+        delete holder.__obsidianIntegrationTesting.state.settleWatch;
       }
     });
   } catch {

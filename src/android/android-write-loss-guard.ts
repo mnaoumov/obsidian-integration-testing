@@ -28,6 +28,8 @@
 
 import type { DataAdapter } from 'obsidian';
 
+import type { OptionalPageStateHolder } from '../namespace/page-state.ts';
+
 /**
  * What {@link installAndroidWriteLossGuard} did.
  */
@@ -42,12 +44,16 @@ interface WriteLossGuardApp {
   readonly vault?: WriteLossGuardVault;
 }
 
-// Kept local rather than declared globally, like every other holder of a
-// harness `window` property, so it never leaks into consumer types.
-interface WriteLossGuardHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Installation assigns the guard state to the window.
-  __obsidianIntegrationTestingWriteLossGuard?: WriteLossGuardState;
+// Kept local rather than declared globally, like every other holder of the
+// harness namespace, so it never leaks into consumer types. The guard state
+// lives in the namespace's page state, which a later bootstrap keeps.
+interface WriteLossGuardHolder extends OptionalPageStateHolder<WriteLossGuardPageState> {
   readonly app?: WriteLossGuardApp;
+}
+
+interface WriteLossGuardPageState {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Installation assigns the guard state.
+  writeLossGuard?: WriteLossGuardState;
 }
 
 interface WriteLossGuardState {
@@ -78,7 +84,7 @@ export function buildAndroidWriteLossReport(rewrites: unknown): null | string {
  * @returns The rewrites, empty when the guard is not installed.
  */
 export function drainAndroidWriteLossRewrites(this: void): AndroidWriteLossRewrites {
-  const state = (globalThis as WriteLossGuardHolder).__obsidianIntegrationTestingWriteLossGuard;
+  const state = (globalThis as WriteLossGuardHolder).__obsidianIntegrationTesting?.state?.writeLossGuard;
   if (!state) {
     return [];
   }
@@ -98,7 +104,7 @@ export function drainAndroidWriteLossRewrites(this: void): AndroidWriteLossRewri
  */
 export function installAndroidWriteLossGuard(this: void): AndroidWriteLossGuardInstallResult {
   const holder = globalThis as WriteLossGuardHolder;
-  if (holder.__obsidianIntegrationTestingWriteLossGuard) {
+  if (holder.__obsidianIntegrationTesting?.state?.writeLossGuard) {
     return 'already-installed';
   }
 
@@ -109,7 +115,11 @@ export function installAndroidWriteLossGuard(this: void): AndroidWriteLossGuardI
   const adapter: DataAdapter = maybeAdapter;
 
   const state: WriteLossGuardState = { rewrites: [] };
-  holder.__obsidianIntegrationTestingWriteLossGuard = state;
+  const namespace = holder.__obsidianIntegrationTesting ?? {};
+  holder.__obsidianIntegrationTesting = namespace;
+  const pageState = namespace.state ?? {};
+  namespace.state = pageState;
+  pageState.writeLossGuard = state;
 
   const originalWrite = adapter.write.bind(adapter);
   const originalWriteBinary = adapter.writeBinary.bind(adapter);

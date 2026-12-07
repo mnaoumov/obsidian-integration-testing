@@ -5,6 +5,7 @@ import {
   vi
 } from 'vitest';
 
+import type { OptionalPageStateHolder } from '../namespace/page-state.ts';
 import type { MobileLayoutPageState } from './mobile-layout-options.ts';
 
 import { noopAsync } from '../noop.ts';
@@ -93,11 +94,11 @@ describe('checkIsSameMobileLayoutViewport', () => {
 describe('buildMobileLayoutProbeExpression', () => {
   it('should read a laid-out mobile page', () => {
     const json = runExpression(buildMobileLayoutProbeExpression(), {
+      __obsidianIntegrationTesting: { state: { [MOBILE_LAYOUT_RELOAD_MARKER]: true } },
       app: { workspace: { layoutReady: true } },
       document: { body: { classList: { contains: (name: string): boolean => name === 'is-mobile' } } },
       innerWidth: 390,
-      localStorage: { getItem: (key: string): null | string => key === 'EmulateMobile' ? '1' : null },
-      [MOBILE_LAYOUT_RELOAD_MARKER]: true
+      localStorage: { getItem: (key: string): null | string => key === 'EmulateMobile' ? '1' : null }
     });
     expect(parseMobileLayoutPageState(String(json))).toStrictEqual({
       isLayoutReady: true,
@@ -139,7 +140,7 @@ describe('buildMobileLayoutSwitchExpression', () => {
       }
     };
     expect(runExpression(buildMobileLayoutSwitchExpression(true), windowStub)).toBe('scheduled');
-    expect(windowStub[MOBILE_LAYOUT_RELOAD_MARKER]).toBe(true);
+    expect(readReloadMarker(windowStub)).toBe(true);
     expect(emulateMobile).not.toHaveBeenCalled();
     scheduled?.();
     expect(emulateMobile).toHaveBeenCalledWith(true);
@@ -159,7 +160,7 @@ describe('buildMobileLayoutSwitchExpression', () => {
   it('should report a page with no emulateMobile and leave it unmarked', () => {
     const windowStub: Record<string, unknown> = { app: {} };
     expect(runExpression(buildMobileLayoutSwitchExpression(true), windowStub)).toBe('missing');
-    expect(windowStub[MOBILE_LAYOUT_RELOAD_MARKER]).toBeUndefined();
+    expect(readReloadMarker(windowStub)).toBeUndefined();
     expect(runExpression(buildMobileLayoutSwitchExpression(true), {})).toBe('missing');
   });
 });
@@ -277,3 +278,13 @@ describe('waitForMobileLayoutState', () => {
     })).rejects.toThrow('The mobile layout was not resized within 0 ms: the viewport is 1200 pixels wide, not 390.');
   });
 });
+
+/**
+ * Reads the reload marker the switch expression keeps in the harness namespace's page state.
+ *
+ * @param windowStub - The stubbed `window` the expression ran against.
+ * @returns The marker, or `undefined` when it is not set.
+ */
+function readReloadMarker(windowStub: Record<string, unknown>): unknown {
+  return (windowStub as OptionalPageStateHolder<Record<string, unknown>>).__obsidianIntegrationTesting?.state?.[MOBILE_LAYOUT_RELOAD_MARKER];
+}

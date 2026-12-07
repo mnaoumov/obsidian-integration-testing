@@ -63,7 +63,7 @@ function createFakeAdapter(disk: FakeDisk): FakeAdapter {
 function installOn(disk: FakeDisk): FakeAdapter {
   const adapter = createFakeAdapter(disk);
   vi.stubGlobal('app', { vault: { adapter } });
-  vi.stubGlobal('__obsidianIntegrationTestingWriteLossGuard', undefined);
+  vi.stubGlobal('__obsidianIntegrationTesting', undefined);
   expect(installAndroidWriteLossGuard()).toBe('installed');
   return adapter;
 }
@@ -149,7 +149,7 @@ describe('installAndroidWriteLossGuard', () => {
 
   it('should not install without a vault adapter', () => {
     vi.stubGlobal('app', undefined);
-    vi.stubGlobal('__obsidianIntegrationTestingWriteLossGuard', undefined);
+    vi.stubGlobal('__obsidianIntegrationTesting', undefined);
 
     expect(installAndroidWriteLossGuard()).toBe('no-vault-adapter');
   });
@@ -157,7 +157,7 @@ describe('installAndroidWriteLossGuard', () => {
 
 describe('drainAndroidWriteLossRewrites', () => {
   it('should return nothing when the guard is not installed', () => {
-    vi.stubGlobal('__obsidianIntegrationTestingWriteLossGuard', undefined);
+    vi.stubGlobal('__obsidianIntegrationTesting', undefined);
 
     expect(drainAndroidWriteLossRewrites()).toEqual([]);
   });

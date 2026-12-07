@@ -24,11 +24,13 @@ interface ReloadProbe {
   readonly originalReadConfigJson: (config: string) => Promise<null | object>;
 }
 
-// Kept local rather than declared globally, like every other holder of a test's
-// own `window` property.
-interface ReloadProbeHolder {
-  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test installs and clears its window probe.
-  __applyThemeReloadProbe?: ReloadProbe | undefined;
+// The probe lives in the harness's per-test fixture record rather than as a
+// `window` property of this suite's own.
+declare module '../eval/eval-in-obsidian.ts' {
+  interface IntegrationTestingFixtures {
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test installs and clears its probe.
+    applyThemeReloadProbe?: ReloadProbe | undefined;
+  }
 }
 
 const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 60_000;
@@ -138,15 +140,13 @@ describe('applyObsidianTheme integration', () => {
  */
 async function installReloadProbe(): Promise<void> {
   await evalInObsidian({
-    callback({ app }): void {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the probe is this suite's own Window property, kept local rather than declared globally.
-      const holder = globalThis as unknown as ReloadProbeHolder;
+    callback({ app, fixtures }): void {
       const originalReadConfigJson = app.vault.readConfigJson.bind(app.vault);
       const probe: ReloadProbe = {
         appearanceReadCount: 0,
         originalReadConfigJson
       };
-      holder.__applyThemeReloadProbe = probe;
+      fixtures.applyThemeReloadProbe = probe;
       app.vault.readConfigJson = async (config: string): Promise<null | object> => {
         const result = await originalReadConfigJson(config);
         if (config === 'appearance') {
@@ -170,13 +170,11 @@ async function readBodyTheme(): Promise<ObsidianTheme> {
 
 async function removeReloadProbe(): Promise<void> {
   await evalInObsidian({
-    callback({ app }): void {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the probe is this suite's own Window property, kept local rather than declared globally.
-      const holder = globalThis as unknown as ReloadProbeHolder;
-      if (holder.__applyThemeReloadProbe) {
-        app.vault.readConfigJson = holder.__applyThemeReloadProbe.originalReadConfigJson;
+    callback({ app, fixtures }): void {
+      if (fixtures.applyThemeReloadProbe) {
+        app.vault.readConfigJson = fixtures.applyThemeReloadProbe.originalReadConfigJson;
       }
-      holder.__applyThemeReloadProbe = undefined;
+      fixtures.applyThemeReloadProbe = undefined;
     },
     vaultPath
   });
@@ -204,12 +202,10 @@ function toThemeName(theme: ObsidianTheme): 'moonstone' | 'obsidian' {
 
 async function waitForReloadToRead(): Promise<void> {
   await evalInObsidian({
-    async callback({ lib: { waitUntil } }): Promise<void> {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: the probe is this suite's own Window property, kept local rather than declared globally.
-      const holder = globalThis as unknown as ReloadProbeHolder;
+    async callback({ fixtures, lib: { waitUntil } }): Promise<void> {
       await waitUntil({
         message: 'the config reload the app.json rewrite triggers to read appearance.json',
-        predicate: () => (holder.__applyThemeReloadProbe?.appearanceReadCount ?? 0) > 0
+        predicate: () => (fixtures.applyThemeReloadProbe?.appearanceReadCount ?? 0) > 0
       });
     },
     vaultPath
