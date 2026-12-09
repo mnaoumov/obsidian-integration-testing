@@ -5,7 +5,7 @@
  * change: which unreleased commits declare one, and whether the version about to be cut actually raises
  * the major over them.
  *
- * `npm run version` takes the bump as an explicit argument and feeds it straight to semver's `inc`, so
+ * `npm run release` takes the bump as an explicit argument and feeds it straight to semver's `inc`, so
  * nothing between `validate` and `addGitTag` ever reads a commit footer. A `minor` cut over an unreleased
  * `BREAKING CHANGE` was therefore accepted silently, and the footer surfaced exactly once — in the
  * `CHANGELOG.md` draft, which `updateChangelog` builds from the FIRST LINE of each commit message, so the
