@@ -184,13 +184,13 @@
     "prepare": "jiti scripts/prepare.ts",
     "probe:emulator-wedge": "jiti scripts/emulator-wedge-probe.ts",
     "refresh:metadata": "jiti scripts/metadata/refresh-metadata.ts",
+    "release": "jiti scripts/version.ts",
     "spellcheck": "jiti scripts/spellcheck.ts",
     "test": "jiti scripts/test.ts",
     "test:coverage": "jiti scripts/test-coverage.ts",
     "test:integration": "jiti scripts/test-integration.ts",
     "test:jest": "jiti scripts/test-jest.ts",
-    "test:watch": "jiti scripts/test-watch.ts",
-    "version": "jiti scripts/version.ts"
+    "test:watch": "jiti scripts/test-watch.ts"
   },
   "overrides": {
     "@puppeteer/browsers": "^3.3.1",
