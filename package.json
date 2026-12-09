@@ -193,7 +193,7 @@
     "test:watch": "jiti scripts/test-watch.ts"
   },
   "overrides": {
-    "@puppeteer/browsers": "^3.3.1",
+    "@puppeteer/browsers": "^3.3.2",
     "@sinonjs/fake-timers": "13.0.5",
     "deepmerge-ts": "^8.0.2",
     "eslint": "$eslint",
@@ -218,7 +218,7 @@
     "vite": "$vite"
   },
   "dependencies": {
-    "puppeteer-core": "^26.0.0",
+    "puppeteer-core": "^26.1.0",
     "webdriverio": "9.27.0"
   },
   "devDependencies": {
@@ -231,7 +231,7 @@
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@eslint/config-helpers": "^0.7.0",
     "@eslint/js": "^10.0.1",
-    "@mnaoumov/obsidian-dev-toolkit": "^15.1.0",
+    "@mnaoumov/obsidian-dev-toolkit": "^15.2.0",
     "@mnaoumov/obsidian-lib": "^13.2.0",
     "@mnaoumov/typescript-dev-toolkit": "^14.1.2",
     "@mnaoumov/typescript-lib": "^4.2.0",
