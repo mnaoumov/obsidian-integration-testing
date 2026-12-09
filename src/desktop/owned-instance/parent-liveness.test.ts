@@ -40,6 +40,17 @@ const RECONNECT_DELAY_IN_MILLISECONDS = 250;
 const STUB_PORT = 51_888;
 
 /**
+ * The delay before a probe that failed with anything but a refusal is asked
+ * again, baked into the expression.
+ */
+const UNPROVEN_RETRY_DELAY_IN_MILLISECONDS = 1000;
+
+/**
+ * The error a connect to a port nothing listens on fails with.
+ */
+const REFUSED_ERROR = { code: 'ECONNREFUSED' };
+
+/**
  * Overrides for {@link createWatchdogWindowStub}.
  */
 interface CreateWatchdogWindowStubOptions {
@@ -68,10 +79,11 @@ interface SocketStub {
    * Invokes the listener the watchdog registered for the event, if any.
    *
    * @param $event - The event to fire.
+   * @param payload - The argument passed to the listener, such as an error.
    */
-  readonly fire: ($event: string) => void;
+  readonly fire: ($event: string, payload?: unknown) => void;
 
-  readonly on: ($event: string, listener: () => void) => void;
+  readonly on: ($event: string, listener: (payload?: unknown) => void) => void;
 }
 
 /**
@@ -296,6 +308,45 @@ describe('buildParentLivenessWatchdogExpression', () => {
     expect(destroy).toHaveBeenCalledTimes(1);
   });
 
+  it('should keep probing without destroying while a probe fails with anything but a refusal', () => {
+    vi.useFakeTimers();
+    const { connectSpy, destroy, sockets, windowStub } = createWatchdogWindowStub();
+
+    evaluateWatchdog(windowStub);
+    sockets[0]?.fire('connect');
+    sockets[0]?.fire('close');
+    for (let probe = 0; probe < RECONNECT_ATTEMPT_LIMIT * 2; probe++) {
+      sockets.at(-1)?.fire('error', { code: 'ENOBUFS' });
+      vi.advanceTimersByTime(UNPROVEN_RETRY_DELAY_IN_MILLISECONDS);
+    }
+    sockets.at(-1)?.fire('error');
+    vi.advanceTimersByTime(UNPROVEN_RETRY_DELAY_IN_MILLISECONDS);
+
+    // An exhausted host or an error with no code proves nothing about the harness.
+    // The armed socket, the first probe, and one more probe per unproven failure.
+    expect(connectSpy).toHaveBeenCalledTimes(3 + RECONNECT_ATTEMPT_LIMIT * 2);
+    expect(destroy).not.toHaveBeenCalled();
+
+    // Such failures spend no attempt: the full budget of refusals is still needed.
+    refuseEveryProbe(sockets);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should record why it destroys the window in the quit trail', () => {
+    vi.useFakeTimers();
+    const { sockets, windowStub } = createWatchdogWindowStub();
+    const record = vi.fn();
+    windowStub['__obsidianIntegrationTesting'] = { state: { quitTrail: { record } } };
+
+    evaluateWatchdog(windowStub);
+    sockets[0]?.fire('connect');
+    sockets[0]?.fire('close');
+    refuseEveryProbe(sockets);
+
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]?.[0]).toContain(`port ${String(STUB_PORT)} refused ${String(RECONNECT_ATTEMPT_LIMIT)} reconnects`);
+  });
+
   it('should leave the instance running when the connection never established', () => {
     const { connectSpy, destroy, sockets, windowStub } = createWatchdogWindowStub();
 
@@ -348,14 +399,14 @@ async function connectToLivenessServer(port: number): Promise<Socket> {
  * @returns The socket stub.
  */
 function createSocketStub(): SocketStub {
-  const listeners = new Map<string, () => void>();
+  const listeners = new Map<string, (payload?: unknown) => void>();
   const events: string[] = [];
   return {
     events,
-    fire($event: string): void {
-      listeners.get($event)?.();
+    fire($event: string, payload?: unknown): void {
+      listeners.get($event)?.(payload);
     },
-    on($event: string, listener: () => void): void {
+    on($event: string, listener: (payload?: unknown) => void): void {
       listeners.set($event, listener);
       events.push($event);
     }
@@ -433,7 +484,7 @@ function readLivenessToken(windowStub: WindowStub): unknown {
  */
 function refuseEveryProbe(sockets: SocketStub[]): void {
   for (let attempt = 1; attempt <= RECONNECT_ATTEMPT_LIMIT; attempt++) {
-    sockets.at(-1)?.fire('error');
+    sockets.at(-1)?.fire('error', REFUSED_ERROR);
     vi.advanceTimersByTime(RECONNECT_DELAY_IN_MILLISECONDS);
   }
 }

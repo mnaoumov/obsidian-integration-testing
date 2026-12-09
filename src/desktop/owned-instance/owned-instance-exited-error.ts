@@ -56,6 +56,11 @@ export interface OwnedInstanceExitedErrorConstructorParams {
   readonly pid?: number | undefined;
 
   /**
+  What the instance's page recorded about closing its window, when known (see `quit-trail.ts`).
+   */
+  readonly quitTrail?: string | undefined;
+
+  /**
   Terminating signal, when known.
    */
   readonly signal?: NodeJS.Signals | null | undefined;
@@ -129,6 +134,7 @@ export function buildOwnedInstanceExitedErrorFromMarker(cdpUrl: string, marker: 
         exitedAtInMilliseconds: marker.exitedAtInMilliseconds,
         outputTail: marker.outputTail,
         pid: marker.pid,
+        quitTrail: marker.quitTrail,
         signal: marker.signal,
         spawnError: marker.spawnError
       }
@@ -141,7 +147,8 @@ function buildMessage(params: OwnedInstanceExitedErrorConstructorParams): string
     + 'Whatever ran after it had no app to talk to, so these failures are not test results — '
     + 'look for the `!!! OWNED OBSIDIAN EXITED` line in the run log for the moment it happened.';
 
-  return appendProcessOutputTail(message, { output: params.outputTail ?? '', outputLabel: 'Obsidian output' });
+  const withOutput = appendProcessOutputTail(message, { output: params.outputTail ?? '', outputLabel: 'Obsidian output' });
+  return params.quitTrail === undefined ? withOutput : `${withOutput}\n\nQuit trail: ${params.quitTrail}`;
 }
 
 function describeExit(params: OwnedInstanceExitedErrorConstructorParams): string {

@@ -43,6 +43,11 @@ import {
 } from './owned-instance-exit-marker.ts';
 import { OwnedInstanceExitedError } from './owned-instance-exited-error.ts';
 import { startParentLivenessServer } from './parent-liveness.ts';
+import {
+  describeQuitTrail,
+  readQuitTrail,
+  removeQuitTrail
+} from './quit-trail.ts';
 
 /**
  * Parameters for {@link launchOwnedObsidianInstance}.
@@ -159,6 +164,7 @@ export async function launchOwnedObsidianInstance(
   // Ports are recycled by the OS, so an older instance's death recorded on this
   // port would otherwise be read as this one's.
   clearOwnedInstanceExitMarker(port);
+  removeQuitTrail(params.userDataDirectory);
 
   log(`[obsidian-instance] Launching owned Obsidian: userData=${params.userDataDirectory}, cdpPort=${String(port)}`);
   /*
@@ -197,11 +203,15 @@ export async function launchOwnedObsidianInstance(
     // Loud on purpose. This one line is what separates a clean quit from a
     // crash, and its absence once cost a day of guessing.
     log(`[obsidian-instance] !!! OWNED OBSIDIAN EXITED: pid=${String(child.pid)} code=${String(code)} signal=${String(signal)}`);
+    // Who asked: on Windows and Linux a code-0 exit is the main process quitting on its last window, and the page recorded what closed it.
+    const quitTrail = describeQuitTrail(readQuitTrail(params.userDataDirectory));
+    log(`[obsidian-instance] Quit trail of pid ${String(child.pid)}: ${quitTrail}`);
     writeOwnedInstanceExitMarker({
       code,
       outputTail: capture.readOutput(),
       pid: child.pid,
       port,
+      quitTrail,
       signal
     });
   });

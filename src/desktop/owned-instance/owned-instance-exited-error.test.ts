@@ -124,6 +124,12 @@ describe('buildOwnedInstanceExitedErrorFromMarker', () => {
     expect(error.message).toContain('Obsidian output (tail):\nFATAL: boom');
   });
 
+  it('should carry the quit trail the marker preserved', () => {
+    const error = buildOwnedInstanceExitedErrorFromMarker(CDP_URL, makeMarker({ quitTrail: 'Nothing in the page closed its window' }));
+
+    expect(error.message).toContain('\n\nQuit trail: Nothing in the page closed its window');
+  });
+
   it('should carry a marked spawn failure', () => {
     const error = buildOwnedInstanceExitedErrorFromMarker(CDP_URL, makeMarker({ code: null, spawnError: 'ENOENT' }));
 

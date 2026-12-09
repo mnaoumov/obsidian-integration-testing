@@ -118,5 +118,11 @@ describe('a harness-owned instance that dies mid-run', () => {
     expect(marker).not.toBeNull();
     expect(marker?.pid).toBeGreaterThan(0);
     expect(error.code).toBe(marker?.code);
+
+    // Who asked: the page's quit trail was armed with the vault and recorded no
+    // close of its own, since the window was destroyed from the main process.
+    expect(marker?.quitTrail).toContain(' armed in ');
+    expect(marker?.quitTrail).toContain('Nothing in the page closed its window');
+    expect(error.message).toContain('Quit trail: Nothing in the page closed its window');
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 });

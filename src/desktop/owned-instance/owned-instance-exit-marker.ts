@@ -65,6 +65,11 @@ export interface OwnedInstanceExitMarker {
   readonly port: number;
 
   /**
+  What the instance's page recorded about closing its window (see `quit-trail.ts`), when anything was recorded.
+   */
+  readonly quitTrail?: string | undefined;
+
+  /**
   Terminating signal, or `null` when it exited normally or failed to spawn.
    */
   readonly signal: NodeJS.Signals | null;
@@ -98,6 +103,11 @@ export interface WriteOwnedInstanceExitMarkerParams {
   The CDP port the dead instance was serving.
    */
   readonly port: number;
+
+  /**
+  What the instance's page recorded about closing its window (see `quit-trail.ts`), when anything was recorded.
+   */
+  readonly quitTrail?: string | undefined;
 
   /**
   Terminating signal, or `null` when it exited normally or failed to spawn.
@@ -156,6 +166,7 @@ export function writeOwnedInstanceExitMarker(params: WriteOwnedInstanceExitMarke
     pid: params.pid,
     port: params.port,
     signal: params.signal,
+    ...(params.quitTrail !== undefined && { quitTrail: params.quitTrail }),
     ...(params.spawnError !== undefined && { spawnError: params.spawnError })
   };
 
@@ -184,7 +195,7 @@ function parseMarker(parsed: unknown, port: number): null | OwnedInstanceExitMar
     return null;
   }
 
-  const { code, exitedAtInMilliseconds, outputTail, pid, port: markedPort, signal, spawnError } = parsed as Record<string, unknown>;
+  const { code, exitedAtInMilliseconds, outputTail, pid, port: markedPort, quitTrail, signal, spawnError } = parsed as Record<string, unknown>;
 
   return typeof exitedAtInMilliseconds === 'number' && markedPort === port
     ? {
@@ -194,6 +205,7 @@ function parseMarker(parsed: unknown, port: number): null | OwnedInstanceExitMar
       pid: typeof pid === 'number' ? pid : undefined,
       port,
       signal: typeof signal === 'string' ? signal as NodeJS.Signals : null,
+      ...(typeof quitTrail === 'string' && { quitTrail }),
       ...(typeof spawnError === 'string' && { spawnError })
     }
     : null;
