@@ -24,11 +24,11 @@
  * focused field is live state a test goes on typing into, and a caret that
  * silently stayed invisible would be a surprise with no error attached.
  *
- * `captureObsidianScreenshot` calls this by default. It is exported for the
- * captures that cannot: `captureDeviceScreenshot` reads the device framebuffer
- * over `adb` and has no page channel, and its typical frame — a field with the
- * soft keyboard under it — is exactly the frame where blurring is wrong, since
- * blurring would take the keyboard down with the focus.
+ * `captureObsidianScreenshot` calls this by default, and so does
+ * `captureDeviceScreenshot` through `freezePageForCapture`: its typical frame —
+ * a field with the soft keyboard under it — is exactly the frame where blurring
+ * is wrong, since blurring would take the keyboard down with the focus. It is
+ * exported for a capture taken some other way.
  */
 
 /* v8 ignore start -- Integration-time code (drives a live Obsidian) covered by integration tests, not unit tests. */

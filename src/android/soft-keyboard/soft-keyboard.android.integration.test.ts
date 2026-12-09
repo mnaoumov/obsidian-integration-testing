@@ -47,7 +47,6 @@ import {
 import type { SharpRawResult } from '../../capture/sharp-loader.ts';
 
 import { captureDeviceScreenshot } from '../../capture/device-screenshot.ts';
-import { hideCaret } from '../../capture/hide-caret.ts';
 import { importSharp } from '../../capture/sharp-loader.ts';
 import { evalInObsidian } from '../../eval/eval-in-obsidian.ts';
 import { ContextId } from '../../transport/context-id.ts';
@@ -430,14 +429,10 @@ describe('raiseSoftKeyboard on Android', () => {
           await raiseSoftKeyboard({ deviceId, inputSelector: PROBE_INPUT_SELECTOR, vaultPath: vault.path });
           selectionStarts.push(await readSelectionStart());
 
-          const hiddenCaret = await hideCaret({ vaultPath: vault.path });
-          try {
-            await sleep(STRIP_CAPTURE_DELAY_IN_MILLISECONDS);
-            frames.push(await captureDeviceScreenshot({ deviceId }));
-            keyboardTops.push(await readKeyboardTop());
-          } finally {
-            await hiddenCaret.restore();
-          }
+          // The capture hides the parked caret and freezes the page itself (AGENTS.md L106).
+          await sleep(STRIP_CAPTURE_DELAY_IN_MILLISECONDS);
+          frames.push(await captureDeviceScreenshot({ deviceId, vaultPath: vault.path }));
+          keyboardTops.push(await readKeyboardTop());
         }
       },
       deviceId

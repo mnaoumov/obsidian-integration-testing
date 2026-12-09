@@ -37,7 +37,9 @@ The size options apply to the desktop transport. The Android transport returns t
 
 ## Animations held still
 
-Every capture freezes the page first: CSS transitions are switched off, a running finite animation is jumped to its end, and an endless one, such as a spinner, is paused and played again after the frame is taken. Pass `shouldFreezeAnimations: false` to photograph an animation mid-flight. `freezeAnimations` is exported for a device capture, which has no page channel of its own.
+Every capture freezes the page first: CSS transitions are switched off, a running finite animation is jumped to its end, and an endless one, such as a spinner, is paused and played again after the frame is taken. Pass `shouldFreezeAnimations: false` to photograph an animation mid-flight.
+
+`captureDeviceScreenshot` on Android does the same for the page it photographs: it hides the focused field's caret and freezes the animations and transitions for the capture, then puts both back. It uses the test's own transport, or the one you pass, and never starts one; with none it photographs the device as it is. Pass `shouldFreezePage: false` to skip it. `freezePageForCapture` is the same freeze on its own, for a capture taken some other way.
 
 ## A fixed clock
 

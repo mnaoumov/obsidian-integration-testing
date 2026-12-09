@@ -404,7 +404,7 @@ async function buildFailureMessage(
   mkdirSync(diagnosticsDirectory, { recursive: true });
 
   const screenshotPath = join(diagnosticsDirectory, 'keyboard-not-raised.png');
-  writeFileSync(screenshotPath, await captureDeviceScreenshot({ deviceId: params.deviceId }));
+  writeFileSync(screenshotPath, await captureDeviceScreenshot({ deviceId: params.deviceId, shouldFreezePage: false }));
 
   return buildSoftKeyboardDiagnosticMessage({
     baselineSnapshot,

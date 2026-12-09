@@ -21,10 +21,28 @@
  * page capture drew the core Bases table squashed vertically, rows a third of
  * their laid-out height with every glyph flattened, while the framebuffer showed
  * it right; so a Bases view is shot from the device (AGENTS.md L102).
+ *
+ * **The page is held still for the capture by default** (`shouldFreezePage`):
+ * the focused field's caret is hidden and transitions and animations are
+ * frozen, then both are put back (`freezePageForCapture`, AGENTS.md L106). The
+ * freeze needs the page channel, so it uses only a transport the worker already
+ * has — the one passed in, else the cached ambient one — and never creates one:
+ * a capture from a script with no transport photographs the device as it is and
+ * says so.
  */
 
+import type { ObsidianTransport } from '../transport/transport.ts';
+import type {
+  FreezePageForCaptureOptions,
+  FrozenPage
+} from './freeze-page-for-capture.ts';
+
 import { runAdbBinary } from '../android/adb/adb.ts';
+import { log } from '../log.ts';
+import { normalizeOptionalProperties } from '../normalize-optional-properties.ts';
+import { getCachedTransport } from '../transport/transport-factory.ts';
 import { isPng } from './capture-screenshot.ts';
+import { freezePageForCapture } from './freeze-page-for-capture.ts';
 
 /**
  * Parameters for {@link captureDeviceScreenshot}.
@@ -34,6 +52,26 @@ export interface CaptureDeviceScreenshotParams {
    * The device to photograph.
    */
   readonly deviceId: string;
+
+  /**
+   * Whether to hide the focused field's caret and freeze the page's transitions
+   * and animations for the capture, putting both back afterwards.
+   *
+   * @default true
+   */
+  readonly shouldFreezePage?: boolean;
+
+  /**
+   * The transport whose page to freeze. When omitted, the worker's cached
+   * transport is used; with none, the page is not frozen.
+   */
+  readonly transport?: ObsidianTransport;
+
+  /**
+   * The vault whose Obsidian window to freeze. When omitted, the current test
+   * context's vault is used.
+   */
+  readonly vaultPath?: string;
 }
 
 /* v8 ignore start -- Integration-time code (shells out to a real device) covered by integration tests, not unit tests. */
@@ -47,10 +85,31 @@ export interface CaptureDeviceScreenshotParams {
  *   like, and is far cheaper to catch here than in an image diff.
  */
 export async function captureDeviceScreenshot(params: CaptureDeviceScreenshotParams): Promise<Uint8Array> {
-  const bytes = await runAdbBinary({
-    commandArguments: ['exec-out', 'screencap', '-p'],
-    deviceId: params.deviceId
-  });
+  let frozenPage: FrozenPage | null = null;
+  if (params.shouldFreezePage ?? true) {
+    const transport = params.transport ?? getCachedTransport();
+    if (transport) {
+      frozenPage = await freezePageForCapture(normalizeOptionalProperties<FreezePageForCaptureOptions>({
+        transport,
+        vaultPath: params.vaultPath
+      }));
+    } else {
+      log(
+        `captureDeviceScreenshot: no transport for ${params.deviceId}, so the page is not frozen; `
+          + 'its caret and animations are photographed as they are.'
+      );
+    }
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = await runAdbBinary({
+      commandArguments: ['exec-out', 'screencap', '-p'],
+      deviceId: params.deviceId
+    });
+  } finally {
+    await frozenPage?.restore();
+  }
 
   if (!isPng(bytes)) {
     throw new Error(
