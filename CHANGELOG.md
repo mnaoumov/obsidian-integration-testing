@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 19.0.0
+
+This release has 1 breaking change, 2 new features, 1 fix and 1 documentation change. 7 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### Breaking changes
+
+- rename the version script to release
+
+### New
+
+- **capture:** freeze the page for a device capture
+- add a per-test fixture record under the harness namespace
+
+### Fixed
+
+- **desktop:** record who closed an owned instance, and stop destroying it on unproven reconnect failures
+
+### Documentation
+
+- **capture:** shoot a Bases view from the framebuffer on Android
+
 ## 18.4.0
 
 This release has 1 new feature, 2 fixes and 3 documentation changes. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
