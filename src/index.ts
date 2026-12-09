@@ -200,6 +200,11 @@ export type {
 } from './capture/freeze-obsidian-time.ts';
 export { freezeObsidianTime } from './capture/freeze-obsidian-time.ts';
 export type {
+  FreezePageForCaptureOptions,
+  FrozenPage
+} from './capture/freeze-page-for-capture.ts';
+export { freezePageForCapture } from './capture/freeze-page-for-capture.ts';
+export type {
   HiddenCaret,
   HideCaretOptions
 } from './capture/hide-caret.ts';
