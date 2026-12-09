@@ -111,6 +111,14 @@ const RECONNECT_ATTEMPT_LIMIT = 3;
 const RECONNECT_DELAY_IN_MILLISECONDS = 250;
 
 /**
+ * How long the watchdog waits before asking again after a probe failed with
+ * anything but a refusal. Such a failure proves nothing about the harness, so it
+ * neither counts as an attempt nor ends the window; this only keeps the retry
+ * from spinning while the host is short of sockets.
+ */
+const UNPROVEN_RETRY_DELAY_IN_MILLISECONDS = 1000;
+
+/**
  * Builds the expression evaluated in the owned instance's renderer to arm the
  * watchdog.
  *
@@ -153,6 +161,7 @@ export function buildParentLivenessWatchdogExpression(port: number): string {
   var HOST = '${PARENT_LIVENESS_HOST}';
   var RECONNECT_ATTEMPT_LIMIT = ${String(RECONNECT_ATTEMPT_LIMIT)};
   var RECONNECT_DELAY_IN_MILLISECONDS = ${String(RECONNECT_DELAY_IN_MILLISECONDS)};
+  var UNPROVEN_RETRY_DELAY_IN_MILLISECONDS = ${String(UNPROVEN_RETRY_DELAY_IN_MILLISECONDS)};
   var socket = net.connect(PORT, HOST);
   state[FLAG] = socket;
   var isConnected = false;
@@ -175,23 +184,37 @@ export function buildParentLivenessWatchdogExpression(port: number): string {
       state[FLAG] = probe;
       probe.on('close', function() { reconnect(1); });
     });
-    probe.on('error', function() {
+    probe.on('error', function(error) {
       /*
        * This handler outlives the connect, so it doubles as the adopted socket's
        * error handler. Once connected, an error says nothing about the harness —
        * the close that follows it re-runs the probe.
        */
       if (didConnect) { return; }
+      var code = error && error.code ? String(error.code) : 'unknown';
+      if (code !== 'ECONNREFUSED') {
+        /*
+         * Only a refusal proves nothing listens any more. Any other failure
+         * (ENOBUFS or EADDRINUSE on a host out of ephemeral ports, a timeout
+         * under load) says nothing about the harness, so it is asked again,
+         * without using up an attempt, and the window is left alone.
+         */
+        setTimeout(function() { reconnect(attempt); }, UNPROVEN_RETRY_DELAY_IN_MILLISECONDS);
+        return;
+      }
       if (attempt < RECONNECT_ATTEMPT_LIMIT) {
         setTimeout(function() { reconnect(attempt + 1); }, RECONNECT_DELAY_IN_MILLISECONDS);
         return;
       }
-      /* Nothing answered after several tries: the harness really is gone. */
-      destroyWindow();
+      /* Refused several times: the harness really is gone. */
+      destroyWindow('parent-liveness watchdog: port ' + String(PORT) + ' refused ' + String(attempt)
+        + ' reconnects after the liveness socket closed, so the harness is taken to be gone; destroying the window');
     });
   }
 
-  function destroyWindow() {
+  function destroyWindow(reason) {
+    var trail = state.quitTrail;
+    if (trail && typeof trail.record === 'function') { trail.record(reason); }
     try {
       window.electronWindow.destroy();
     } catch (destroyError) {

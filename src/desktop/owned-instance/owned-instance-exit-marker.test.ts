@@ -86,6 +86,12 @@ describe('writeOwnedInstanceExitMarker', () => {
     expect(mockWriteFileSync).toHaveBeenCalledWith(MARKER_PATH, expect.stringContaining('"spawnError":"ENOENT"'));
   });
 
+  it('should record the quit trail when there is one', () => {
+    writeOwnedInstanceExitMarker({ code: 0, outputTail: '', pid: 1, port: PORT, quitTrail: 'window.close() was called', signal: null });
+
+    expect(mockWriteFileSync).toHaveBeenCalledWith(MARKER_PATH, expect.stringContaining('"quitTrail":"window.close() was called"'));
+  });
+
   it('should log rather than throw when the marker cannot be written', () => {
     mockWriteFileSync.mockImplementation(() => {
       throw new Error('EACCES');
@@ -117,6 +123,7 @@ describe('readOwnedInstanceExitMarker', () => {
       outputTail: 'bye',
       pid: 44_828,
       port: PORT,
+      quitTrail: 'trail',
       signal: null,
       spawnError: 'ENOENT'
     }));
@@ -127,6 +134,7 @@ describe('readOwnedInstanceExitMarker', () => {
       outputTail: 'bye',
       pid: 44_828,
       port: PORT,
+      quitTrail: 'trail',
       signal: null,
       spawnError: 'ENOENT'
     });

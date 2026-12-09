@@ -125,6 +125,10 @@ import {
   mergePersistentObsidianJson
 } from './owned-instance/persistent-profile.ts';
 import {
+  buildQuitTrailExpression,
+  getQuitTrailPath
+} from './owned-instance/quit-trail.ts';
+import {
   buildEnableCommunityPluginsAndReloadExpression,
   checkShouldReloadForStartupPlugins,
   parseStartupPluginLoad,
@@ -1163,6 +1167,24 @@ ull.
   }
 
   /**
+   * Arms the owned instance's quit trail (see `quit-trail.ts`), so an exit the
+   * harness did not order can say what in the page closed the window. Armed
+   * before the watchdog, which writes its own line to it before it destroys the
+   * window. Best-effort, like the watchdog.
+   *
+   * @param vaultPath - The vault path to evaluate in.
+   * @param userDataDirectory - The owned instance's user-data directory, where the trail is kept.
+   */
+  private async armQuitTrail(vaultPath: string, userDataDirectory: string): Promise<void> {
+    try {
+      const result = await this.evaluate(buildQuitTrailExpression(getQuitTrailPath(userDataDirectory)), { cwd: vaultPath });
+      log(`[cdp-transport] Quit trail: ${result}.`);
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not arm the quit trail (an unordered exit will not say what closed the window): ${String(error)}`);
+    }
+  }
+
+  /**
    * Verifies the ready vault is actually using the requested config folder,
    * throwing {@link ConfigDirectoryFallbackError} when it is not.
    *
@@ -2177,6 +2199,7 @@ ull.
         }
         await this.waitForOwnedVaultReady(vaultPath);
         await this.assertRequestedConfigDirectory(vaultPath);
+        await this.armQuitTrail(vaultPath, config.userDataDirectory);
         await this.armParentLivenessWatchdog(vaultPath, instance.parentLivenessPort);
         return;
       } catch (error: unknown) {
