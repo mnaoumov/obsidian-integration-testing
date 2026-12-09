@@ -21,6 +21,7 @@ Full documentation lives at **[mnaoumov.dev/obsidian-integration-testing](https:
 - [Simulating user input](https://mnaoumov.dev/obsidian-integration-testing/guides/user-input/) — trusted keyboard and pointer events, and `waitUntil`.
 - [The `lib` bag](https://mnaoumov.dev/obsidian-integration-testing/guides/lib/) — inject your own helpers into callbacks; `createNote`, `openSettingsTab`, and `useInMemoryClipboard`, which gives a test its own clipboard instead of the machine's.
 - [Vaults and fixtures](https://mnaoumov.dev/obsidian-integration-testing/guides/vaults/) — temporary vaults, pre-populating files, seeding a plugin's `demo-vault/`, non-plugin consumers.
+- [Test fixtures on the page](https://mnaoumov.dev/obsidian-integration-testing/guides/fixtures/) — the fixture record under `window.__obsidianIntegrationTesting`, emptied after every test, for values a test or probe plugin keeps on the page.
 - [Transport modes](https://mnaoumov.dev/obsidian-integration-testing/guides/transports/) — version pinning, window visibility, attaching to a running Obsidian, multi-platform runs.
 - [Android testing](https://mnaoumov.dev/obsidian-integration-testing/guides/android/) — Appium setup, AVD provisioning, troubleshooting.
 - [Version matrix](https://mnaoumov.dev/obsidian-integration-testing/guides/version-matrix/) — run the suites across the supported Obsidian range.
