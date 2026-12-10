@@ -461,6 +461,46 @@ const STARTER_SCREEN_POLL_INTERVAL_IN_MILLISECONDS = 250;
 const OWNED_WINDOW_OFFSCREEN_MARGIN_IN_PIXELS = 200;
 const OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS = 20_000;
 const OWNED_WINDOW_HIDE_POLL_INTERVAL_IN_MILLISECONDS = 250;
+
+/**
+ * Builds the renderer expression that moves the owned window just beyond the right
+ * edge of all displays.
+ *
+ * It resolves the Electron remote bridge two ways so BOTH modern and old Obsidian
+ * can be moved: modern injects `window.electron.remote`; old versions (no
+ * `window.electron`) still expose the built-in `remote` module via
+ * `require('electron')` in the node-integrated renderer (removed from Electron 14+,
+ * but present on the Electron 8-13 shells old Obsidian ships). The early move
+ * returns `moved` on the first success, which matters on Electron 10-era builds:
+ * polling on without a resolvable bridge hammers the renderer with CDP round-trips
+ * during boot and intermittently prevents the workspace from initializing.
+ *
+ * Written in ES5 style, since it must parse on the oldest supported renderers (L26).
+ *
+ * @param shouldSkipWhenOffscreen - Whether to leave a window already off-screen
+ *   alone, answering `already-offscreen`.
+ * @returns The expression; it evaluates to `moved`, `already-offscreen`,
+ *   `not-ready` or `no-bridge`.
+ */
+function buildMoveOwnedWindowOffscreenExpression(shouldSkipWhenOffscreen: boolean): string {
+  return `(function () {
+    var remote = (window.electron && window.electron.remote) || null;
+    if (!remote) {
+      try { remote = require('electron').remote || null; } catch (requireError) { remote = null; }
+    }
+    if (!remote || typeof remote.getCurrentWindow !== 'function') {
+      return (typeof window.app === 'undefined') ? 'not-ready' : 'no-bridge';
+    }
+    var win = remote.getCurrentWindow();
+    var displays = remote.screen.getAllDisplays();
+    var maxRight = Math.max.apply(null, displays.map(function (display) { return display.bounds.x + display.bounds.width; }));
+    if (${String(shouldSkipWhenOffscreen)} && win.getPosition()[0] >= maxRight) {
+      return 'already-offscreen';
+    }
+    win.setPosition(maxRight + ${String(OWNED_WINDOW_OFFSCREEN_MARGIN_IN_PIXELS)}, 0);
+    return 'moved';
+  })()`;
+}
 // A persistent profile's instance is asked to quit before the hard kill, so Chromium writes its storage to disk; this bounds the wait for it to exit.
 // One quit took 15.0 s under bulk load (2026-11-05), so the budget has twice that.
 const PERSISTENT_PROFILE_QUIT_TIMEOUT_IN_MILLISECONDS = 30_000;
@@ -1469,6 +1509,39 @@ ull.
   }
 
   /**
+   * Checks, once the owned vault is ready, that a hidden window is still off-screen,
+   * and moves it there when it is not.
+   *
+   * The early move in {@link moveOwnedWindowOffscreen} is bounded at 20 s, and a
+   * loaded host can boot past that before the Electron remote bridge answers, so the
+   * move can time out and leave the window on-screen, where it steals focus. A ready
+   * vault always has the bridge, so this second look closes that gap. It also covers
+   * a window put back on-screen after the early move. Best-effort: a failure is
+   * logged, never thrown.
+   *
+   * @param vaultPath - The absolute path to the vault folder.
+   */
+  private async ensureOwnedWindowOffscreen(vaultPath: string): Promise<void> {
+    try {
+      const result = await this.evaluate(buildMoveOwnedWindowOffscreenExpression(true), { cwd: vaultPath });
+      switch (result) {
+        case 'already-offscreen': {
+          return;
+        }
+        case 'moved': {
+          log('[cdp-transport] The owned window was on-screen once its vault was ready; moved it off-screen (hidden mode).');
+          return;
+        }
+        default: {
+          log(`[cdp-transport] Could not move the owned window off-screen once its vault was ready (non-fatal): ${result}.`);
+        }
+      }
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not check the owned window's position once its vault was ready (non-fatal): ${errorToString(error)}`);
+    }
+  }
+
+  /**
    * Opens the vault's plugin coverage socket when the coverage is on and none is open, and starts V8 precise coverage
    * on it: the profiler, the debugger (for the scripts' sources, with every pause skipped so a `debugger` statement
    * cannot stop the page) and block-level counts. A socket that closed with its instance (a relaunch) is replaced.
@@ -1717,32 +1790,11 @@ ull.
    *
    * The remote bridge is not available the instant CDP starts serving, so this
    * polls until the move succeeds. Best-effort: if the window cannot be moved
-   * within the timeout, the keep-alive launch flags still apply and the run
-   * proceeds (worst case the window is briefly visible).
+   * within the timeout, {@link ensureOwnedWindowOffscreen} tries again once the
+   * vault is ready (a loaded host can boot past this timeout).
    */
   private async moveOwnedWindowOffscreen(): Promise<void> {
-    // Resolve the Electron remote bridge two ways so BOTH modern and old Obsidian
-    // can be moved off-screen: modern injects `window.electron.remote`; old
-    // versions (no `window.electron`) still expose the built-in `remote` module via
-    // `require('electron')` in the node-integrated renderer (removed from Electron
-    // 14+, but present on the Electron 8-13 shells old Obsidian ships). Returning
-    // `moved` on the first success is important on Electron 10-era builds: polling
-    // on without a resolvable bridge hammers the renderer with CDP round-trips
-    // during boot and intermittently prevents the workspace from initializing.
-    const moveExpression = `(() => {
-      let remote = (window.electron && window.electron.remote) || null;
-      if (!remote) {
-        try { remote = require('electron').remote || null; } catch (requireError) { remote = null; }
-      }
-      if (!remote || typeof remote.getCurrentWindow !== 'function') {
-        return (typeof window.app === 'undefined') ? 'not-ready' : 'no-bridge';
-      }
-      const win = remote.getCurrentWindow();
-      const displays = remote.screen.getAllDisplays();
-      const maxRight = Math.max(...displays.map((display) => display.bounds.x + display.bounds.width));
-      win.setPosition(maxRight + ${String(OWNED_WINDOW_OFFSCREEN_MARGIN_IN_PIXELS)}, 0);
-      return 'moved';
-    })()`;
+    const moveExpression = buildMoveOwnedWindowOffscreenExpression(false);
 
     const deadline = Date.now() + OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS;
     while (Date.now() < deadline) {
@@ -1768,7 +1820,7 @@ ull.
       }
       await delay(OWNED_WINDOW_HIDE_POLL_INTERVAL_IN_MILLISECONDS);
     }
-    log(`[cdp-transport] Could not move owned window off-screen within ${String(OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS)}ms (non-fatal; keep-alive flags still applied).`);
+    log(`[cdp-transport] Could not move owned window off-screen within ${String(OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS)}ms; checking again once the vault is ready.`);
   }
 
   /**
@@ -2198,6 +2250,9 @@ ull.
           await this.openVaultFromStarterScreen(vaultPath, vaultId, this.configDirectory);
         }
         await this.waitForOwnedVaultReady(vaultPath);
+        if (shouldHideObsidianApp(this.isObsidianAppVisible)) {
+          await this.ensureOwnedWindowOffscreen(vaultPath);
+        }
         await this.assertRequestedConfigDirectory(vaultPath);
         await this.armQuitTrail(vaultPath, config.userDataDirectory);
         await this.armParentLivenessWatchdog(vaultPath, instance.parentLivenessPort);
