@@ -6644,5 +6644,16 @@
       "asar": "https://releases.obsidian.md/release/obsidian-1.16.0.asar.gz"
     },
     "minRecommendedInstallerVersion": "1.1.9"
+  },
+  "1.16.1": {
+    "changelogUrl": {
+      "desktopCatalyst": "https://obsidian.md/changelog/2026-12-09-desktop-v1.16.1/",
+      "mobileCatalyst": "https://obsidian.md/changelog/2026-12-09-mobile-v1.16.1/"
+    },
+    "channel": "catalyst",
+    "downloads": {
+      "asar": "https://releases.obsidian.md/release/obsidian-1.16.1.asar.gz"
+    },
+    "minRecommendedInstallerVersion": "1.1.9"
   }
 }
