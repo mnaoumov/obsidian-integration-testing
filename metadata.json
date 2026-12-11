@@ -6643,7 +6643,8 @@
     "downloads": {
       "asar": "https://releases.obsidian.md/release/obsidian-1.16.0.asar.gz"
     },
-    "minRecommendedInstallerVersion": "1.1.9"
+    "minRecommendedInstallerVersion": "1.1.9",
+    "minRecommendedElectronVersion": "28.2.3"
   },
   "1.16.1": {
     "changelogUrl": {
@@ -6654,6 +6655,7 @@
     "downloads": {
       "asar": "https://releases.obsidian.md/release/obsidian-1.16.1.asar.gz"
     },
-    "minRecommendedInstallerVersion": "1.1.9"
+    "minRecommendedInstallerVersion": "1.1.9",
+    "minRecommendedElectronVersion": "28.2.3"
   }
 }
