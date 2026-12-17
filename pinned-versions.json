@@ -110,6 +110,13 @@
       "check": null,
       "expect": null,
       "manualCheck": "Move it to a caret range (^9.30.0 or newer) so the sweep maintains it, `npm install`, then run `npm run build:compile`, `npm test`, and — because this is the transport dependency the Android/Appium path drives — `npm run test:integration` against a real device, which the unit suites cannot cover. If that is green, delete this entry along with the pin."
+    },
+    "css-what": {
+      "section": "overrides",
+      "why": "Clears GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff (css-what <8.1.0, patched in 8.1.0). Reached only through dev tooling: astro -> svgo (and its css-select), which declare css-what ^7.0.0, and obsidian-integration-testing -> webdriverio -> cheerio -> cheerio-select (and its css-select 5), which declare css-what ^6.1.0. No direct bump gets there. 8.x is ESM-only, which the CommonJS css-select 5 loads through require(esm) on current Node. NEVER take the npm audit fix --force remedy: it downgrades astro and obsidian-integration-testing.",
+      "check": "node -e \"const fs=require('node:fs');for(const p of ['svgo','cheerio-select'])console.log(JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json','utf8')).dependencies['css-what'])\"",
+      "expect": "^7.0.0\n^6.1.0",
+      "manualCheck": "Remove the override when svgo and cheerio-select both declare css-what ^8.1.0 or later. Re-run npm audit, docs:build and the integration suites."
     }
   }
 }
