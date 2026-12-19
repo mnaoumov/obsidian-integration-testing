@@ -243,6 +243,7 @@
     "@tsconfig/strictest": "^2.0.9",
     "@types/jest": "^30.0.0",
     "@types/semver": "^7.8.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "@vitest/coverage-v8": "^5.1.2",
     "acorn": "^8.19.0",
     "ast-v8-to-istanbul": "^1.0.8",
