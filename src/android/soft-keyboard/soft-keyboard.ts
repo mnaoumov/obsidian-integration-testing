@@ -63,6 +63,10 @@
  *    no text before it, which is the empty-field state, so whichever way the race goes, the strip is the
  *    toolbar. See `shouldPinKeyboardToolbar`.
  *
+ * 6. **The first keyboard a Gboard process draws is not the one it draws afterwards**: its `,` and `.` labels sit
+ *    4 px lower. So a keyboard that is the first of its input method process is put down and raised again
+ *    before the frame. See `shouldRedrawFirstKeyboard` and `input-method-process`.
+ *
  * The geometry that decides whether it worked is unit-tested in
  * `soft-keyboard-geometry`; everything here drives a real device, so the whole
  * module is integration-time code.
@@ -90,6 +94,11 @@ import { evalInObsidian } from '../../eval/eval-in-obsidian.ts';
 import { log } from '../../log.ts';
 import { runAdbText } from '../adb/adb.ts';
 import { holdFieldText } from './field-text-hold.ts';
+import {
+  checkIsFirstKeyboardOfProcess,
+  parseInputMethodPackageName,
+  parseProcessId
+} from './input-method-process.ts';
 import {
   buildSoftKeyboardDiagnosticMessage,
   checkIsInputMethodShown,
@@ -173,6 +182,21 @@ export interface RaiseSoftKeyboardParams {
   readonly shouldPinKeyboardToolbar?: boolean;
 
   /**
+   * Whether to put down and raise again a keyboard that is the first one its input method process has drawn.
+   *
+   * **On by default, because Gboard draws its first keyboard differently.** The labels of the `,` and `.` keys
+   * sit 4 px lower in the first keyboard a fresh Gboard process shows than in every later one (measured
+   * 2026-12-20 on `obsidian_screenshots`), and a run cold-boots its emulator, so a frame whose keyboard was the
+   * first one of the boot differed from the rest in about 150 pixels. See `input-method-process`. A process
+   * another worker already warmed up costs one extra put-down and raise and changes nothing.
+   *
+   * Turning it off photographs whichever keyboard the touch raised.
+   *
+   * @default true
+   */
+  readonly shouldRedrawFirstKeyboard?: boolean;
+
+  /**
    * The vault to read the geometry from. When omitted, the current test context's vault is used.
    */
   readonly vaultPath?: string;
@@ -197,6 +221,11 @@ export interface TapDeviceParams {
  * Where a failed attempt leaves its evidence — under `dist/`, which a plugin repo using this harness gitignores, like the capture scratch files.
  */
 const DEFAULT_DIAGNOSTICS_DIRECTORY = join(process.cwd(), 'dist', 'screenshots');
+
+/**
+ * The input method processes this worker has seen draw a keyboard, per device. See `input-method-process`.
+ */
+const inputMethodProcessIdsWithKeyboard = new Map<string, Set<number>>();
 
 /**
  * How long the IME takes to finish animating in, after which the layout has settled.
@@ -291,6 +320,10 @@ interface FieldSelection {
  * predictions that race the write-back and vary between runs — see
  * {@link RaiseSoftKeyboardParams.shouldPinKeyboardToolbar}, which turns that off.
  *
+ * **The first keyboard an input method process draws is raised a second time**, because Gboard draws the labels
+ * of its `,` and `.` keys 4 px lower in that one than in every later one — see
+ * {@link RaiseSoftKeyboardParams.shouldRedrawFirstKeyboard}, which turns that off.
+ *
  * **The geometry returned is read with the field still empty**, and the text is written back after it.
  * That is the state the proven capture suites assert against, and it is deliberate rather than
  * incidental: the baseline is read AFTER the field is emptied, so the lift is measured between two reads
@@ -318,6 +351,15 @@ export async function raiseSoftKeyboard(params: RaiseSoftKeyboardParams): Promis
 
   try {
     snapshot = await tapUntilKeyboardIsUp(params);
+
+    if (params.shouldRedrawFirstKeyboard !== false && await checkIsFirstKeyboardOfInputMethod(params)) {
+      log(
+        `[soft-keyboard] The keyboard on ${params.deviceId} is the first its input method process has drawn; `
+          + 'putting it down and raising it again.'
+      );
+      await lowerSoftKeyboardIfShown(params);
+      snapshot = await tapUntilKeyboardIsUp(params);
+    }
   } catch (error) {
     // Restored even when the raise failed: a caller that is about to read its own diagnostic should not
     // also have to discover that its query is gone. Best-effort, so the raise's own error is the one thrown.
@@ -428,6 +470,40 @@ async function checkIsFieldPresent(params: RaiseSoftKeyboardParams): Promise<boo
     input: { inputSelector: params.inputSelector },
     ...(params.vaultPath !== undefined && { vaultPath: params.vaultPath })
   });
+}
+
+/**
+ * Reports whether the keyboard just raised is the first one the current input method process has drawn, as far
+ * as this worker knows. See `input-method-process`.
+ *
+ * @param params - The device to ask.
+ * @returns A {@link Promise} that resolves to `true` for a process not seen drawing a keyboard before, and to
+ *   `false` when it was, or when the process cannot be identified (there is nothing to compare then).
+ */
+async function checkIsFirstKeyboardOfInputMethod(params: RaiseSoftKeyboardParams): Promise<boolean> {
+  const packageName = parseInputMethodPackageName(
+    await runAdbText({
+      commandArguments: ['shell', 'settings', 'get', 'secure', 'default_input_method'],
+      deviceId: params.deviceId
+    })
+  );
+
+  if (packageName === null) {
+    return false;
+  }
+
+  let pidofOutput: string;
+
+  try {
+    pidofOutput = await runAdbText({ commandArguments: ['shell', 'pidof', packageName], deviceId: params.deviceId });
+  } catch {
+    // `pidof` exits 1 when no process matches.
+    return false;
+  }
+
+  const processId = parseProcessId(pidofOutput);
+
+  return processId !== null && checkIsFirstKeyboardOfProcess({ deviceId: params.deviceId, processId, seenProcessIds: inputMethodProcessIdsWithKeyboard });
 }
 
 /**
