@@ -28,6 +28,21 @@ const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 120_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 60_000;
 
 /**
+ * How many clicks a covered target and its cover each received.
+ */
+interface ClickCounts {
+  readonly coverClickCount: number;
+  readonly targetClickCount: number;
+}
+
+/**
+ * What a covered-target probe reports back: the click counts, and the message `clickElement` threw.
+ */
+interface CoverProbeResult extends ClickCounts {
+  readonly errorMessage: string;
+}
+
+/**
  * What a drag probe reports back: every pointer event, and the `buttons` field of each move.
  */
 interface DragProbeResult {
@@ -50,6 +65,14 @@ interface ObservedEvent {
 interface ProbeResult {
   readonly events: ObservedEvent[];
   readonly hasOnlyTrustedEvents: boolean;
+}
+
+/**
+ * What a scrolled-target probe reports back: the target's events, and how far its container scrolled.
+ */
+interface ScrollProbeResult {
+  readonly events: ObservedEvent[];
+  readonly scrollTop: number;
 }
 
 describe('desktop trusted input', () => {
@@ -121,6 +144,122 @@ describe('desktop trusted input', () => {
       mousedown: 1,
       mouseup: 1
     });
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  // Desktop used to click the center blindly, so a covered target had its cover clicked while
+  // `clickElement` resolved as though it had clicked.
+  it('should refuse a target whose center stays covered, naming the cover, and click nothing', async () => {
+    const result = await evalInObsidian({
+      async callback({ lib }): Promise<CoverProbeResult> {
+        const target = document.body.createDiv();
+        target.setCssStyles({ height: '80px', left: '24px', position: 'fixed', top: '220px', width: '160px', zIndex: '2147483646' });
+        const cover = document.body.createDiv({ cls: 'oit-click-cover' });
+        cover.setCssStyles({ height: '200px', left: '0px', position: 'fixed', top: '160px', width: '400px', zIndex: '2147483647' });
+        let targetClickCount = 0;
+        let coverClickCount = 0;
+        target.addEventListener('click', () => {
+          targetClickCount++;
+        });
+        cover.addEventListener('click', () => {
+          coverClickCount++;
+        });
+
+        try {
+          let errorMessage = '';
+          try {
+            await lib.clickElement({ element: target });
+          } catch (error) {
+            errorMessage = error instanceof Error ? error.message : String(error);
+          }
+
+          const SETTLE_IN_MILLISECONDS = 200;
+          await new Promise((resolve) => {
+            globalThis.setTimeout(resolve, SETTLE_IN_MILLISECONDS);
+          });
+          return { coverClickCount, errorMessage, targetClickCount };
+        } finally {
+          target.remove();
+          cover.remove();
+        }
+      },
+      vaultPath: vault.path
+    });
+
+    expect(result.errorMessage).toContain('belongs to <div .oit-click-cover>');
+    expect(result.coverClickCount).toBe(0);
+    expect(result.targetClickCount).toBe(0);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('should wait for a cover to go away, then click the target', async () => {
+    const counts = await evalInObsidian({
+      async callback({ lib }): Promise<ClickCounts> {
+        const target = document.body.createDiv();
+        target.setCssStyles({ height: '80px', left: '24px', position: 'fixed', top: '220px', width: '160px', zIndex: '2147483646' });
+        const cover = document.body.createDiv();
+        cover.setCssStyles({ height: '200px', left: '0px', position: 'fixed', top: '160px', width: '400px', zIndex: '2147483647' });
+        let targetClickCount = 0;
+        let coverClickCount = 0;
+        target.addEventListener('click', () => {
+          targetClickCount++;
+        });
+        cover.addEventListener('click', () => {
+          coverClickCount++;
+        });
+        const COVER_LIFETIME_IN_MILLISECONDS = 500;
+        globalThis.setTimeout(() => {
+          cover.remove();
+        }, COVER_LIFETIME_IN_MILLISECONDS);
+
+        try {
+          await lib.clickElement({ element: target });
+          await lib.waitUntil({ message: 'the click on the target', predicate: () => targetClickCount > 0 });
+          return { coverClickCount, targetClickCount };
+        } finally {
+          target.remove();
+          cover.remove();
+        }
+      },
+      vaultPath: vault.path
+    });
+
+    expect(counts).toStrictEqual({ coverClickCount: 0, targetClickCount: 1 });
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('should scroll a target below the visible part of its container into view, then click it', async () => {
+    const result = await evalInObsidian({
+      async callback({ lib }): Promise<ScrollProbeResult> {
+        const container = document.body.createDiv();
+        container.setCssStyles({
+          height: '120px',
+          left: '24px',
+          overflowY: 'auto',
+          position: 'fixed',
+          top: '200px',
+          width: '200px',
+          zIndex: '2147483647'
+        });
+        const spacer = container.createDiv();
+        spacer.setCssStyles({ height: '4000px' });
+        const target = container.createDiv();
+        target.setCssStyles({ height: '40px' });
+        const events: ObservedEvent[] = [];
+        target.addEventListener('click', ($event: Event) => {
+          events.push({ isTrusted: $event.isTrusted, type: $event.type });
+        });
+
+        try {
+          await lib.clickElement({ element: target });
+          await lib.waitUntil({ message: 'the click on the scrolled target', predicate: () => events.length > 0 });
+          return { events, scrollTop: container.scrollTop };
+        } finally {
+          container.remove();
+        }
+      },
+      vaultPath: vault.path
+    });
+
+    expect(result.scrollTop).toBeGreaterThan(0);
+    expect(result.events).toStrictEqual([{ isTrusted: true, type: 'click' }]);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
   it('should deliver a TRUSTED key press through pressKey', async () => {

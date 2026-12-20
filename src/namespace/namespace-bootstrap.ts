@@ -267,6 +267,13 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     readonly trustedInput: TrustedInputHelpers;
   }
 
+  // What a click aimed at an element's center would reach instead of it, and the point it was aimed at.
+  interface CenterCover {
+    readonly hitElement: Element | null;
+    readonly x: number;
+    readonly y: number;
+  }
+
   interface EvalWrapperParams {
     readonly callback: (functionArguments: Record<string, unknown>) => unknown;
     readonly contextId?: string;
@@ -1084,7 +1091,6 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
   }
 
   // Describes an element for an error message: its tag and classes, which is what a reader greps for.
-  // eslint-disable-next-line unicorn/consistent-function-scoping -- It cannot move to the outer scope: this whole function is serialized via `toString()` and may not reference anything outside itself (L15).
   function describeElement(element: Element | null): string {
     const classNames = [...(element?.classList ?? [])].map((className) => `.${className}`).join('');
     const suffix = classNames ? ` ${classNames}` : '';
@@ -1168,30 +1174,100 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
   }
 
   /*
-   * Refuses to tap a point that belongs to something else. A trusted tap goes to whatever is on top, so a
-   * covered element would otherwise have its cover tapped instead — `.modal-bg`, say, which closes the
+   * What a pointer event aimed at the element's center would reach instead of the element, or `null` when
+   * that point belongs to the element (or something inside it). A trusted event goes to whatever is on top,
+   * so a covered element would otherwise have its cover clicked instead — `.modal-bg`, say, which closes the
    * modal — while `clickElement` resolved as though it had clicked.
    *
    * The hit test is asked of the element's OWN tree. `document.elementFromPoint` retargets a hit inside a
    * shadow root to the shadow host, which the element does not contain, so every shadow-DOM target used to
    * be refused however unobstructed it was. A `ShadowRoot` answers `elementFromPoint` retargeted to its own
    * tree instead, and a light-DOM cover over the host is still not inside the element, so it still refuses.
+   * Outside a shadow root the question goes to the element's own document, never the main window's: a
+   * popout element sits in the popout's viewport.
    */
-  function assertCenterHitsElement(element: HTMLElement, rect: DOMRect): void {
+  function findCenterCover(element: HTMLElement, rect: DOMRect): CenterCover | null {
     const CENTER_DIVISOR = 2;
     const x = rect.left + rect.width / CENTER_DIVISOR;
     const y = rect.top + rect.height / CENTER_DIVISOR;
     const root = element.getRootNode();
-    const hitElement = (root instanceof ShadowRoot ? root : document).elementFromPoint(x, y);
-    if (hitElement && element.contains(hitElement)) {
-      return;
-    }
+    const hitElement = (root instanceof ShadowRoot ? root : element.ownerDocument).elementFromPoint(x, y);
+    return hitElement && element.contains(hitElement) ? null : { hitElement, x, y };
+  }
 
-    throw new Error(
-      `\`clickElement\` did not tap ${describeElement(element)}: the point at its center (${String(Math.round(x))}, ${String(Math.round(y))}) belongs to `
-        + `${describeElement(hitElement)}, so the tap would land there instead. `
-        + 'Wait until the element is on top, or use `clickMouse` to tap that point deliberately.'
-    );
+  function describeCenterCover(element: HTMLElement, cover: CenterCover, verb: string): string {
+    return `\`clickElement\` did not ${verb} ${describeElement(element)}: the point at its center (${String(Math.round(cover.x))}, ${String(Math.round(cover.y))}) belongs to `
+      + `${describeElement(cover.hitElement)}, so the ${verb} would land there instead. `
+      + `Wait until the element is on top, or use \`clickMouse\` to ${verb} that point deliberately.`;
+  }
+
+  // Mobile refuses at once, because `waitForElementToSettle` has already waited for the element to stop moving.
+  function assertCenterHitsElement(element: HTMLElement, rect: DOMRect): void {
+    const cover = findCenterCover(element, rect);
+    if (cover) {
+      throw new Error(describeCenterCover(element, cover, 'tap'));
+    }
+  }
+
+  /*
+   * The desktop counterpart of the mobile settle-and-hit-test. Waits, for at most
+   * `INPUT_TIMEOUT_IN_MILLISECONDS`, until the element's center is inside its window's viewport and belongs
+   * to the element, and its box has held still across two reads, then returns that box. A center outside the
+   * viewport is scrolled into view first (`scrollIntoView`, centered): a trusted click there reaches nothing
+   * of the element at all. Past the bound it throws, naming what was wrong and, for a covered center, what
+   * covers it.
+   *
+   * Desktop used to click the center blindly. On a 1024x800 Linux runner a settings row below the visible
+   * part of a dialog took the click on the `.modal-bg` backdrop, the focus stayed in the search box, and the
+   * test failed five seconds later on a save that never happened, far from the cause. `clickMouse` stays the
+   * blind click, for a point meant to be clicked whatever is on top of it.
+   */
+  async function waitForCenterToBeOwn(element: HTMLElement, targetWindow: Window): Promise<DOMRect> {
+    const CENTER_DIVISOR = 2;
+    const startTime = Date.now();
+    let previousRectKey = '';
+    let hasScrolled = false;
+
+    for (;;) {
+      const rect = element.getBoundingClientRect();
+      const rectKey = `${String(rect.left)},${String(rect.top)},${String(rect.width)},${String(rect.height)}`;
+      const x = rect.left + rect.width / CENTER_DIVISOR;
+      const y = rect.top + rect.height / CENTER_DIVISOR;
+      let problem = '';
+      let cover: CenterCover | null = null;
+
+      if (!element.isConnected) {
+        problem = 'it is not in the document';
+      } else if (rect.width === 0 || rect.height === 0) {
+        problem = 'it has no box (it is hidden, for example with `display: none`, or has no size)';
+      } else if (x < 0 || y < 0 || x >= targetWindow.innerWidth || y >= targetWindow.innerHeight) {
+        problem = `the point at its center (${String(Math.round(x))}, ${String(Math.round(y))}) is outside its window's `
+          + `${String(targetWindow.innerWidth)}x${String(targetWindow.innerHeight)} viewport${hasScrolled ? ', even after scrolling it into view' : ''}`;
+        element.scrollIntoView({ block: 'center', inline: 'center' });
+        hasScrolled = true;
+      } else {
+        cover = findCenterCover(element, rect);
+        if (!cover && rectKey !== previousRectKey) {
+          problem = 'its box kept changing';
+        }
+      }
+
+      if (!cover && !problem) {
+        return rect;
+      }
+
+      if (Date.now() - startTime >= INPUT_TIMEOUT_IN_MILLISECONDS) {
+        throw new Error(
+          cover
+            ? `${describeCenterCover(element, cover, 'click')} It was still covered after ${String(INPUT_TIMEOUT_IN_MILLISECONDS)}ms.`
+            : `\`clickElement\` did not click ${describeElement(element)}: ${problem}, still after ${String(INPUT_TIMEOUT_IN_MILLISECONDS)}ms, `
+              + 'so a click at its center would not reach it. Use `clickMouse` to click a point deliberately, whatever is there.'
+        );
+      }
+
+      previousRectKey = rectKey;
+      await sleep(INPUT_POLL_INTERVAL_IN_MILLISECONDS);
+    }
   }
 
   /*
@@ -1425,16 +1501,15 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     // The rect is in the viewport of the window that owns the element, so the click goes to that window.
     const targetWindow = getElementWindow(element);
 
-    if (checkIsMobile()) {
-      await waitForElementToSettle(element);
-    }
-
     // Viewport coords equal web-contents DIP coords for the full-window `BrowserWindow`, and equal CDP's
     // page coordinates in the mobile WebView — so neither path needs a device-pixel conversion.
-    const rect = element.getBoundingClientRect();
-
+    let rect: DOMRect;
     if (checkIsMobile()) {
+      await waitForElementToSettle(element);
+      rect = element.getBoundingClientRect();
       assertCenterHitsElement(element, rect);
+    } else {
+      rect = await waitForCenterToBeOwn(element, targetWindow);
     }
 
     const centerX = rect.left + rect.width / CENTER_DIVISOR;
