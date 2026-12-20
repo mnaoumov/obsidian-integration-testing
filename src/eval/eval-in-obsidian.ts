@@ -472,7 +472,16 @@ export interface Lib {
    * target inside a shadow root is hit-tested in its own tree). It throws a named error in either case
    * rather than tapping, because a trusted tap goes to whatever is on top and
    * would otherwise land on it silently. Use {@link Lib.clickMouse} to tap a
-   * point deliberately, covered or not. Desktop is unchanged.
+   * point deliberately, covered or not.
+   *
+   * **On desktop it scrolls the element into view and waits for its center to
+   * be its own.** A center outside the window's viewport is scrolled into view
+   * (`scrollIntoView`, centered); then it waits (up to 5 s) until the center
+   * belongs to the element, by the same `elementFromPoint` check asked of the
+   * element's own document or shadow root, and its box has held across two
+   * reads. Past that it throws a named error that says what covers the center,
+   * or that the element has no box or stays outside the viewport, instead of
+   * clicking whatever is there. {@link Lib.clickMouse} stays the blind click.
    *
    * **On mobile a `'right'` long-press must produce a `contextmenu`, or it
    * throws.** Android's recognizer can take a held touch for a tap when the
