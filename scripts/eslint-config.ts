@@ -591,6 +591,7 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
         'typescript-dev-toolkit/no-direct-dispose-call': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
         'typescript-dev-toolkit/no-muted-prompt': 'error',
+        'typescript-dev-toolkit/no-top-level-global': 'error',
         'typescript-dev-toolkit/no-undefined-return-type': 'error',
         'typescript-dev-toolkit/no-unresolved-jsdoc-link': 'error',
         'typescript-dev-toolkit/no-unsafe-class-instance-assignment': 'error',

@@ -79,7 +79,7 @@ describe('a plugin whose startup onload is asynchronous', () => {
         return {
           // The property name and the id are duplicated from the global setup: this callback is serialized.
           loadingPluginId: app.plugins.loadingPluginId ?? null,
-          record: Reflect.get(globalThis, 'obsidianIntegrationTestingSlowStartup') ?? null
+          record: Reflect.get(app.plugins.getPlugin('enable-extra-slow-startup') ?? {}, 'startupRecord') ?? null
         };
       }
     });
@@ -95,7 +95,6 @@ describe('a plugin whose startup onload is asynchronous', () => {
       async callback({ app }): Promise<void> {
         const id = 'enable-extra-slow-startup';
         await app.plugins.disablePlugin(id);
-        Reflect.deleteProperty(globalThis, 'obsidianIntegrationTestingSlowStartup');
         // Deliberately not awaited; a failure surfaces in the assertions below.
         app.plugins.enablePlugin(id).catch((error: unknown) => {
           console.error(error);
@@ -108,8 +107,9 @@ describe('a plugin whose startup onload is asynchronous', () => {
       input: { pluginId: 'enable-extra-slow-startup' }
     });
     const record = await evalInObsidian({
-      callback(): unknown {
-        return Reflect.get(globalThis, 'obsidianIntegrationTestingSlowStartup') ?? null;
+      callback({ app }): unknown {
+        // A fresh instance: the disabled one, and the record it held, went with `disablePlugin`.
+        return Reflect.get(app.plugins.getPlugin('enable-extra-slow-startup') ?? {}, 'startupRecord') ?? null;
       }
     });
 

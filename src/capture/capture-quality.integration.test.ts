@@ -49,6 +49,15 @@ interface ClockProbe {
   readonly momentNow: number;
 }
 
+// The probes live in the harness's per-test fixture record rather than as
+// `window` properties of this suite's own.
+declare module '../eval/eval-in-obsidian.ts' {
+  interface IntegrationTestingFixtures {
+    readonly captureQualityAnimations?: Readonly<Record<'endless' | 'finite', Animation>>;
+    readonly captureQualityEarlierDate?: Date;
+  }
+}
+
 interface UiProbe {
   readonly hasRibbonKey: boolean;
   readonly isLeftSplitCollapsed: boolean;
@@ -98,14 +107,13 @@ describe('capture quality integration', () => {
 
   it('finishes running animations, pauses endless ones and turns transitions off, then puts them back', async () => {
     await evalInObsidian({
-      callback(): void {
+      callback({ fixtures }): void {
         const el = document.body.createDiv({ cls: 'capture-quality-probe' });
         const endless = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 60_000, iterations: Infinity });
         const finite = el.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(10px)' }], { duration: 60_000 });
         // A finished animation with no fill leaves `getAnimations()`, so the
-        // probe reads both through references kept on the window.
-        // eslint-disable-next-line no-restricted-syntax -- Approved double cast: probe values parked on the window for the next evaluation.
-        (globalThis as unknown as Record<string, unknown>)['__captureQualityAnimations'] = { endless, finite };
+        // probe reads both through references kept in the fixture record.
+        Reflect.set(fixtures, 'captureQualityAnimations', { endless, finite });
       },
       vaultPath: temporaryVault.path
     });
@@ -133,9 +141,8 @@ describe('capture quality integration', () => {
 
   it('fixes Date and moment at one moment, keeps instanceof Date for earlier dates, and restores the clock', async () => {
     await evalInObsidian({
-      callback(): void {
-        // eslint-disable-next-line no-restricted-syntax -- Approved double cast: a probe value parked on the window for the next evaluation.
-        (globalThis as unknown as Record<string, unknown>)['__captureQualityEarlierDate'] = new Date();
+      callback({ fixtures }): void {
+        Reflect.set(fixtures, 'captureQualityEarlierDate', new Date());
       },
       vaultPath: temporaryVault.path
     });
@@ -223,9 +230,8 @@ describe('capture quality integration', () => {
  */
 async function readAnimationProbe(): Promise<AnimationProbe> {
   return await evalInObsidian({
-    callback(): AnimationProbe {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: probe values parked on the window by the earlier evaluation.
-      const { endless, finite } = (globalThis as unknown as Record<string, Record<'endless' | 'finite', Animation | undefined>>)['__captureQualityAnimations'] ?? {};
+    callback({ fixtures }): AnimationProbe {
+      const { endless, finite } = fixtures.captureQualityAnimations ?? {};
       const transitioned = document.body.createDiv();
       transitioned.setCssStyles({ transition: 'opacity 10s' });
       const transitionDuration = getComputedStyle(transitioned).transitionDuration;
@@ -247,9 +253,8 @@ async function readAnimationProbe(): Promise<AnimationProbe> {
  */
 async function readClockProbe(): Promise<ClockProbe> {
   return await evalInObsidian({
-    callback(): ClockProbe {
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: a probe value parked on the window by the earlier evaluation.
-      const earlier = (globalThis as unknown as Record<string, unknown>)['__captureQualityEarlierDate'];
+    callback({ fixtures }): ClockProbe {
+      const earlier = fixtures.captureQualityEarlierDate;
       return {
         constructedNow: Date.now(),
         dateNow: Date.now(),

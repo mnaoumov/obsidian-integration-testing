@@ -118,7 +118,7 @@ module.exports = P; exports.default = P;
  * A second dummy listed only in `community-plugins.json`, whose `onload` is asynchronous and takes
  * {@link SLOW_STARTUP_ONLOAD_IN_MILLISECONDS}. `Plugins.loadPlugin` stores the instance in `app.plugins.plugins`
  * BEFORE it awaits `onload`, so the instance exists for that whole time while `app.plugins.loadingPluginId`
- * names it. Its `onload` records when it finished on `window`, which the companion test reads: the setup must
+ * names it. Its `onload` records when it finished on its own instance, which the companion test reads: the setup must
  * not hand the vault to a worker before that.
  */
 export const SLOW_STARTUP_PLUGIN_ID = 'enable-extra-slow-startup';
@@ -131,9 +131,9 @@ export const SLOW_STARTUP_ONLOAD_IN_MILLISECONDS = 2500;
 const SLOW_STARTUP_PLUGIN_SOURCE = `const { Plugin } = require('obsidian');
 class P extends Plugin {
   async onload() {
-    window.obsidianIntegrationTestingSlowStartup = { isFinished: false };
+    this.startupRecord = { isFinished: false };
     await new Promise((resolve) => { window.setTimeout(resolve, ${String(SLOW_STARTUP_ONLOAD_IN_MILLISECONDS)}); });
-    window.obsidianIntegrationTestingSlowStartup = { isFinished: true };
+    this.startupRecord = { isFinished: true };
   }
 }
 module.exports = P; exports.default = P;
