@@ -37,6 +37,7 @@ export const METADATA_JSON_PATH = join(import.meta.dirname, '..', '..', 'metadat
  * redefine it rather than throwing.
  */
 export function defineObsidianMetadataGlobal(): void {
+  // eslint-disable-next-line typescript-dev-toolkit/no-top-level-global -- The name is fixed by the build `define` and by `src/desktop/versions/obsidian-metadata.ts`, which reads this global.
   Object.defineProperty(globalThis, 'OBSIDIAN_METADATA', {
     configurable: true,
     value: JSON.parse(readMetadataJsonText())
