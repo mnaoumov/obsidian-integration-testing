@@ -59,28 +59,39 @@ afterAll(async () => {
 });
 
 describe('applyObsidianTheme integration', () => {
-  // The control, and deliberately first, while the vault's disk carries no theme:
-  // the race is real in this instance, or the case after it would pass for a
-  // reload that never ran.
-  it('should lose a bare changeTheme to a config reload that lands before the save', async () => {
-    await evalInObsidian({
-      callback({ app, themeName }): void {
-        app.changeTheme(themeName);
-      },
-      input: { themeName: toThemeName(otherTheme) },
-      vaultPath
-    });
+  // The control, and deliberately first, while the vault's disk carries no theme.
+  // Up to Obsidian 1.16.1 the reload drops the unsaved theme. From 1.16.2 it
+  // leaves every key in `vault.unsavedConfig` alone, so the theme stays; the probe
+  // then proves the reload ran, or the case would pass for one that never did.
+  it('should lose a bare changeTheme to a config reload that lands before the save, unless Obsidian keeps unsaved keys', async () => {
+    await installReloadProbe();
+    let areUnsavedKeysKept: boolean;
+    try {
+      areUnsavedKeysKept = await evalInObsidian({
+        callback({ app, themeName }): boolean {
+          app.changeTheme(themeName);
+          // Its own save would hide the loss on a slow host.
+          app.vault.requestSaveConfig.cancel();
+          return 'unsavedConfig' in app.vault;
+        },
+        input: { themeName: toThemeName(otherTheme) },
+        vaultPath
+      });
 
-    await rewriteAppJson();
+      await rewriteAppJson();
+      await waitForReloadToRead();
+    } finally {
+      await removeReloadProbe();
+    }
 
     await evalInObsidian({
       async callback({ bodyClass, lib: { waitUntil } }): Promise<void> {
         await waitUntil({
-          message: 'the reload to drop the unsaved theme',
+          message: `the body to carry ${bodyClass} after the reload`,
           predicate: () => document.body.classList.contains(bodyClass)
         });
       },
-      input: { bodyClass: `theme-${initialTheme}` },
+      input: { bodyClass: `theme-${areUnsavedKeysKept ? otherTheme : initialTheme}` },
       vaultPath
     });
   });
