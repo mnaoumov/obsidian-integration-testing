@@ -82,7 +82,7 @@ export function parseInputMethodPackageName(settingValue: string): null | string
  * @returns The first process id, or `null` when the output holds none (the process is not running).
  */
 export function parseProcessId(pidofOutput: string): null | number {
-  const firstToken = pidofOutput.trim().split(/\s+/, 1)[0] ?? '';
+  const firstToken = pidofOutput.trim().replace(/\s.*$/s, '');
 
   return /^\d+$/.test(firstToken) ? Number(firstToken) : null;
 }
