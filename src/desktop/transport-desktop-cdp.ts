@@ -107,6 +107,11 @@ import { ConfigDirectoryFallbackError } from './config-directory-fallback-error.
 import { DISMISS_TRUST_DIALOG_EXPR } from './dismiss-trust-dialog.ts';
 import { buildMobileLayoutOverridePayload } from './mobile-layout-options.ts';
 import { DETERMINISTIC_RASTER_LAUNCH_FLAGS } from './owned-instance/deterministic-raster.ts';
+import {
+  describeFirstFrameWait,
+  FIRST_FRAME_TIMEOUT_IN_MILLISECONDS,
+  waitForFirstFrame
+} from './owned-instance/first-frame.ts';
 import { resolveObsidianExecutable } from './owned-instance/obsidian-executable.ts';
 import {
   launchOwnedObsidianInstance,
@@ -441,6 +446,9 @@ How long readiness waits for an enabled plugin's startup onload to settle.
  */
 const STARTUP_PLUGIN_LOADING_WAIT_IN_MILLISECONDS = 60_000;
 const STARTUP_PLUGIN_LOADING_POLL_IN_MILLISECONDS = 100;
+// How long one first-frame probe waits in the page. A lower per-eval cap shortens it, so a probe never overruns the cap.
+const FIRST_FRAME_PROBE_TIMEOUT_IN_MILLISECONDS = 1000;
+const FIRST_FRAME_PROBE_CAP_DIVISOR = 2;
 // Old (Electron 10-era) Obsidian occasionally boots without the workspace ever
 // initializing, so the vault never becomes ready. A fresh instance is an
 // independent chance; relaunch up to this many times before giving up.
@@ -2253,6 +2261,7 @@ ull.
         if (shouldHideObsidianApp(this.isObsidianAppVisible)) {
           await this.ensureOwnedWindowOffscreen(vaultPath);
         }
+        await this.waitForOwnedFirstFrame(vaultPath);
         await this.assertRequestedConfigDirectory(vaultPath);
         await this.armQuitTrail(vaultPath, config.userDataDirectory);
         await this.armParentLivenessWatchdog(vaultPath, instance.parentLivenessPort);
@@ -2619,6 +2628,33 @@ ull.
     throw new Error(
       `No Obsidian window with an open vault${exclusion} within ${String(VAULT_POLL_TIMEOUT_IN_MILLISECONDS)}ms (${String(targetCount)} page target(s) listed, none reported a vault base path).`
     );
+  }
+
+  /**
+   * Holds the launch until the owned window has drawn a frame, which on a fresh
+   * machine can take seconds after the vault is ready. See `first-frame.ts`.
+   *
+   * Never fails the launch: a suite that renders nothing works without a frame,
+   * and a relaunch is not known to help. A window that drew none is reported by
+   * a warning that says what will not work.
+   *
+   * @param vaultPath - The absolute path to the vault folder.
+   */
+  private async waitForOwnedFirstFrame(vaultPath: string): Promise<void> {
+    try {
+      const wait = await waitForFirstFrame({
+        evaluate: (expression) => this.evaluate(expression, { cwd: vaultPath }),
+        now: () => performance.now(),
+        probeTimeoutInMilliseconds: Math.min(FIRST_FRAME_PROBE_TIMEOUT_IN_MILLISECONDS, this.commandTimeoutInMilliseconds / FIRST_FRAME_PROBE_CAP_DIVISOR),
+        timeoutInMilliseconds: FIRST_FRAME_TIMEOUT_IN_MILLISECONDS
+      });
+      const message = describeFirstFrameWait(wait);
+      if (message !== null) {
+        log(`[cdp-transport] ${message}`);
+      }
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not check that the owned window draws (non-fatal): ${errorToString(error)}`);
+    }
   }
 
   /**
