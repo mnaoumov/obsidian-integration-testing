@@ -5,12 +5,27 @@ name: Validate POSIX Port Owners
 # and the test runner is one: a query without -sTCP:LISTEN made the teardown
 # kill its own runner (exit 137). This runs the port-owner integration test on
 # Linux and macOS, where Windows' netstat never showed the defect. It launches
-# no Obsidian, so it is cheap enough to run on every push.
+# no Obsidian, so a run takes under a minute once it has a runner.
+#
+# It runs only when the code it covers changes. GitHub is often short of macOS
+# arm64 runners, and a job that gets none fails after 15 minutes with no log
+# ("The job was not acquired by Runner of type hosted"), so asking for one on
+# every push turned main red for commits that could not affect this test.
 
 on:
   push:
     branches: [main]
+    paths:
+      - .github/workflows/validate-posix-port-owners.yml
+      - src/log.ts
+      - src/process/**
+      - src/type-guards.ts
   pull_request:
+    paths:
+      - .github/workflows/validate-posix-port-owners.yml
+      - src/log.ts
+      - src/process/**
+      - src/type-guards.ts
   workflow_dispatch:
 
 permissions:
