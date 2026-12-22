@@ -60,9 +60,9 @@ describe('enableCommunityPlugins', () => {
 describe('a plugin enabled in community-plugins.json', () => {
   it('loads during startup, before the workspace layout exists', async () => {
     const probe = await evalInObsidian({
-      callback(): unknown {
-        // The property name is duplicated from the startup probe's source in the global setup.
-        return Reflect.get(globalThis, 'obsidianIntegrationTestingStartupProbe') ?? null;
+      callback({ app }): unknown {
+        // The property name and the id are duplicated from the global setup: this callback is serialized.
+        return Reflect.get(app.plugins.getPlugin('enable-extra-startup-probe') ?? {}, 'startupRecord') ?? null;
       }
     });
 

@@ -99,13 +99,13 @@ module.exports = P; exports.default = P;
 export const STARTUP_PROBE_PLUGIN_ID = 'enable-extra-startup-probe';
 
 /*
- * The startup probe. The record lives on `window` rather than on the plugin, so it is readable without
- * assuming the plugin loaded at all.
+ * The startup probe. The record lives on the plugin instance, so a probe that never loaded reads as no
+ * record at all.
  */
 const STARTUP_PROBE_PLUGIN_SOURCE = `const { Plugin } = require('obsidian');
 class P extends Plugin {
   onload() {
-    window.obsidianIntegrationTestingStartupProbe = {
+    this.startupRecord = {
       isLayoutReady: this.app.workspace.layoutReady === true,
       isRootSplitNull: this.app.workspace.rootSplit === null
     };
