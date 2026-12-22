@@ -231,8 +231,8 @@ export async function readFailureState(params: ReadFailureStateParams): Promise<
  * Installs the in-page recorder for console messages, runtime errors and notices, or empties it when it is already
  * installed, so a failed test's files hold only what happened while it ran. Never throws.
  *
- * The console methods are wrapped once per page and keep calling the methods they wrapped. A page reload discards
- * the recorder; the next test installs it again.
+ * The console methods are wrapped once per page, each in a `Proxy` that keeps calling the method it wrapped and
+ * shows that method's own properties. A page reload discards the recorder; the next test installs it again.
  *
  * @param params - Which window.
  */
@@ -318,20 +318,24 @@ async function installRecorder(transport: ObsidianTransport, vaultPath: string):
       for (const level of ['debug', 'error', 'info', 'log', 'warn'] as const) {
         // eslint-disable-next-line @typescript-eslint/unbound-method, no-console -- Wrapping the method, which is called back with `console` as `this`.
         const original = console[level];
+        // A `Proxy`, not a plain wrapper: a plugin may have patched this method before the recorder came, and a test
+        // that inspects its patch in the slot must still see that function's own properties, name and prototype.
         // eslint-disable-next-line no-console -- Recording every console method, not logging.
-        console[level] = (...values: unknown[]): void => {
-          try {
-            push(state.consoleMessages, {
-              at: Date.now(),
-              level,
-              text: values.map((value) => formatValue(value)).join(' '),
-              values: values.map((value) => copyValue(value))
-            });
-          } catch {
-            // A message that cannot be recorded is still logged.
+        console[level] = new Proxy(original, {
+          apply(target, _thisArgument, values: unknown[]): void {
+            try {
+              push(state.consoleMessages, {
+                at: Date.now(),
+                level,
+                text: values.map((value) => formatValue(value)).join(' '),
+                values: values.map((value) => copyValue(value))
+              });
+            } catch {
+              // A message that cannot be recorded is still logged.
+            }
+            target.apply(console, values);
           }
-          original.apply(console, values);
-        };
+        });
       }
 
       function pushRuntimeError(source: 'error' | 'unhandledrejection', reason: unknown): void {

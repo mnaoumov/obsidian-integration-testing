@@ -40,6 +40,8 @@ A screenshot shows what the window looked like, not why. The `<name>-state/` fol
 
 The console, error and notice files come from a recorder the hook installs, or empties, at the start of every test, so they hold only what that test did. At most 100 entries of each kind are kept, the oldest dropped first. A page reload during the test discards the recorder, and those files then say so.
 
+The recorder wraps the page's `console` methods. A plugin's own `console` patch keeps working under it, and the patched function's properties stay readable, but `console.error === yourWrapper` is `false` while the recorder is installed. A suite that checks that identity, or that the plugin removes its patch on unload, sets `shouldCaptureFailureState: false`.
+
 A part that cannot be read is written as `<file>.error.txt` with the reason, and the rest is still written. The whole read is one evaluation, so it works on Android as well as desktop.
 ## A screencast of the test
 

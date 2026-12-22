@@ -154,6 +154,57 @@ describe('failure artifacts integration', () => {
     expect(result.problems).toEqual(['screenshot: the transport cannot capture screenshots']);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
+  it('records through a console method a plugin patched first, without hiding the patch', async () => {
+    const transport = getTransport();
+    await evalInObsidian({
+      callback({ fixtures }): void {
+        const pageState = Reflect.get(Reflect.get(globalThis, '__obsidianIntegrationTesting') as object, 'state') as object;
+        // Without its state on the page, the next start installs a new recorder over the patch below.
+        Reflect.deleteProperty(pageState, 'failureState');
+        const original = console.error;
+        const calls: unknown[] = [];
+        function patchedError(...values: unknown[]): void {
+          calls.push(...values);
+        }
+        console.error = Object.assign(patchedError, { patchMarker: true });
+        Object.assign(fixtures, {
+          patchedConsoleCalls: calls,
+          restoreConsoleError(): void {
+            console.error = original;
+            Reflect.deleteProperty(pageState, 'failureState');
+          }
+        });
+      },
+      vaultPath: temporaryVault.path
+    });
+    await startFailureStateRecorder({ transport, vaultPath: temporaryVault.path });
+
+    const seen = await evalInObsidian({
+      callback({ fixtures }): unknown {
+        try {
+          console.error('oit patched console message');
+          const pageState = Reflect.get(Reflect.get(globalThis, '__obsidianIntegrationTesting') as object, 'state') as object;
+          return {
+            calls: Reflect.get(fixtures, 'patchedConsoleCalls'),
+            isMarkerVisible: Object.hasOwn(console.error, 'patchMarker'),
+            isRecorded: (JSON.stringify(Reflect.get(pageState, 'failureState')) ?? '').includes('oit patched console message'),
+            name: console.error.name
+          };
+        } finally {
+          (Reflect.get(fixtures, 'restoreConsoleError') as () => void)();
+        }
+      },
+      vaultPath: temporaryVault.path
+    });
+
+    expect(seen).toEqual({
+      calls: ['oit patched console message'],
+      isMarkerVisible: true,
+      isRecorded: true,
+      name: 'patchedError'
+    });
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
   it('writes the state dump: DOM, console, errors, notices, note, editor, tabs, layout and plugin data', async () => {
     const transport = getTransport();
     await startFailureStateRecorder({ transport, vaultPath: temporaryVault.path });
