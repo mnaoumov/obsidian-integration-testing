@@ -216,7 +216,7 @@ interface CaptureStillFrameParams {
  * @throws Error if the active transport cannot capture screenshots, or if the
  *   theme has changed since `applyObsidianTheme` applied it.
  */
-export async function captureObsidianScreenshot(options?: CaptureObsidianScreenshotOptions): Promise<Uint8Array> {
+export async function captureObsidianScreenshot(options: CaptureObsidianScreenshotOptions = {}): Promise<Uint8Array> {
   const {
     deviceScaleFactor,
     forbiddenSelectors = [],
@@ -230,7 +230,7 @@ export async function captureObsidianScreenshot(options?: CaptureObsidianScreens
     transport: transportOverride,
     vaultPath,
     widthInPixels
-  } = options ?? {};
+  } = options;
 
   const geometry = resolveScreenshotGeometry(
     normalizeOptionalProperties<ResolveScreenshotGeometryOptions>({

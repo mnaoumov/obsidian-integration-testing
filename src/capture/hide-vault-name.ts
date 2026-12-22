@@ -74,8 +74,8 @@ export interface HideVaultNameOptions {
  * @param options - Transport and vault overrides.
  * @returns A {@link Promise} that resolves to the number of elements hidden.
  */
-export async function hideVaultName(options?: HideVaultNameOptions): Promise<number> {
-  const { transport, vaultPath } = options ?? {};
+export async function hideVaultName(options: HideVaultNameOptions = {}): Promise<number> {
+  const { transport, vaultPath } = options;
 
   return await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, number>>({
     callback({ app }): number {

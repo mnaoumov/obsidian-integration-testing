@@ -600,7 +600,7 @@ export class DesktopCdpTransport implements ObsidianTransport {
    *
    * @param config - CDP connection configuration.
    */
-  public constructor(config?: DesktopCdpTransportConfig) {
+  public constructor(config: DesktopCdpTransportConfig = {}) {
     // Destructure with per-field defaults (each applies when the field is omitted,
     // exactly like the former `config?.x ?? default`) so the constructor stays
     // under the cyclomatic-complexity limit as fields are added.
@@ -621,7 +621,7 @@ export class DesktopCdpTransport implements ObsidianTransport {
       shouldThrowOnSilentAsarFallback = true,
       shouldWarnOnCompatibilityIssues = true,
       vaultReadyTimeoutInMilliseconds = DEFAULT_VAULT_READY_TIMEOUT_IN_MILLISECONDS
-    } = config ?? {};
+    } = config;
     if (!Number.isFinite(vaultReadyTimeoutInMilliseconds) || vaultReadyTimeoutInMilliseconds <= 0) {
       throw new Error(`vaultReadyTimeoutInMilliseconds must be a positive number, got ${String(vaultReadyTimeoutInMilliseconds)}.`);
     }

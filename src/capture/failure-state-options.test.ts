@@ -149,7 +149,8 @@ describe('buildPluginDataFileName', () => {
   });
 
   it('replaces characters Windows refuses', () => {
-    expect(buildPluginDataFileName('a/b:c\u{1}d')).toBe('a-b-c-d-data.json');
+    const CONTROL_CHARACTER = '\u{1}';
+    expect(buildPluginDataFileName(`a/b:c${CONTROL_CHARACTER}d`)).toBe('a-b-c-d-data.json');
   });
 });
 

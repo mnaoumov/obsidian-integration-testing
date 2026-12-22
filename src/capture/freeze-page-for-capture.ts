@@ -109,8 +109,8 @@ interface FrozenPageState {
  * @param options - Transport and vault overrides.
  * @returns A {@link Promise} that resolves to the {@link FrozenPage}.
  */
-export async function freezePageForCapture(options?: FreezePageForCaptureOptions): Promise<FrozenPage> {
-  const { transport, vaultPath } = options ?? {};
+export async function freezePageForCapture(options: FreezePageForCaptureOptions = {}): Promise<FrozenPage> {
+  const { transport, vaultPath } = options;
 
   const counts = await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, FrozenPageCounts>>({
     async callback(): Promise<FrozenPageCounts> {

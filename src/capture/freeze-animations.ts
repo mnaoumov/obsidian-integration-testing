@@ -98,9 +98,9 @@ interface FrozenAnimationsState {
  * @param options - Transport and vault overrides.
  * @returns A {@link Promise} that resolves to the {@link FrozenAnimations}.
  */
-export async function freezeAnimations(options?: FreezeAnimationsOptions): Promise<FrozenAnimations> {
+export async function freezeAnimations(options: FreezeAnimationsOptions = {}): Promise<FrozenAnimations> {
   type FreezeCounts = Record<'finishedCount' | 'pausedCount', number>;
-  const { transport, vaultPath } = options ?? {};
+  const { transport, vaultPath } = options;
 
   const counts = await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, FreezeCounts>>({
     async callback(): Promise<FreezeCounts> {

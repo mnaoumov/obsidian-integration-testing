@@ -69,9 +69,9 @@ function fileState(overrides: Partial<VaultFileState>): VaultFileState {
   return { kind: 'file', parentEntries: null, parentPath: 'folder', path: 'folder/note.md', text: 'text', ...overrides };
 }
 
-function noteState(overrides: null | Partial<VaultNoteState['note']>, file?: Partial<VaultFileState>): VaultNoteState {
+function noteState(overrides: null | Partial<VaultNoteState['note']>, file: Partial<VaultFileState> = {}): VaultNoteState {
   return {
-    file: fileState(file ?? {}),
+    file: fileState(file),
     note: overrides === null ? null : { body: 'Body text', frontmatter: { a: 1 }, frontmatterError: null, ...overrides }
   };
 }

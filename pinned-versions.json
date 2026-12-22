@@ -117,6 +117,27 @@
       "check": "node -e \"const fs=require('node:fs');for(const p of ['svgo','cheerio-select'])console.log(JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json','utf8')).dependencies['css-what'])\"",
       "expect": "^7.0.0\n^6.1.0",
       "manualCheck": "Remove the override when svgo and cheerio-select both declare css-what ^8.1.0 or later. Re-run npm audit, docs:build and the integration suites."
+    },
+    "parse5": {
+      "section": "overrides",
+      "why": "Clears GHSA-wp8c-jm64-5g84 (parse5 >=7.0.0 <8.1.1, denial of service through incorrect low-surrogate pairing, patched in 8.1.1). Reached only through webdriverio -> cheerio 1.2.0 (and its parse5-htmlparser2-tree-adapter 7 and parse5-parser-stream 7), which declare parse5 ^7. No direct bump gets there: 1.2.0 is the newest cheerio. 8.x is ESM-only; webdriverio loads cheerio as ESM. NEVER take the npm audit fix --force remedy: it downgrades webdriverio.",
+      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/cheerio/package.json','utf8')).dependencies['parse5'])\"",
+      "expect": "^7.3.0",
+      "manualCheck": "Remove the override when cheerio declares parse5 ^8.1.1 or later. Re-run npm audit and the integration suites."
+    },
+    "satteri": {
+      "section": "devDependencies",
+      "why": "Held on 0.11 because @mnaoumov/typescript-dev-toolkit 15.6.0 declares the optional peer satteri ^0.10.5 || ^0.11.6 and @astrojs/markdown-satteri 0.5.1 depends on ^0.11.7. With 0.12.0 in the root, npm audit fix stops with ERESOLVE and npm ls reports an invalid tree, although npm ci accepts the lock.",
+      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@mnaoumov/typescript-dev-toolkit/package.json','utf8')).peerDependencies['satteri'])\"",
+      "expect": "^0.10.5 || ^0.11.6",
+      "manualCheck": "Go back to a caret range once the toolkit peer-accepts satteri 0.12, then re-run the sweep and npm run docs:build."
+    },
+    "ts-morph": {
+      "section": "devDependencies",
+      "why": "Held on 28 because @mnaoumov/typescript-dev-toolkit 15.6.0, whose docs generator uses it, declares the optional peer ts-morph ^28.0.0.",
+      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@mnaoumov/typescript-dev-toolkit/package.json','utf8')).peerDependencies['ts-morph'])\"",
+      "expect": "^28.0.0",
+      "manualCheck": "Go back to a caret range once the toolkit peer-accepts ts-morph 29, then re-run npm run docs:build and npm test (the public API barrel test uses ts-morph too)."
     }
   }
 }

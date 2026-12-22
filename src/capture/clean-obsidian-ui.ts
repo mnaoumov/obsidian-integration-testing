@@ -138,7 +138,7 @@ interface SavedConfig {
  * @param options - Which parts to hide, and transport and vault overrides.
  * @returns A {@link Promise} that resolves to the {@link CleanedObsidianUi}.
  */
-export async function cleanObsidianUi(options?: CleanObsidianUiOptions): Promise<CleanedObsidianUi> {
+export async function cleanObsidianUi(options: CleanObsidianUiOptions = {}): Promise<CleanedObsidianUi> {
   type CleanUiInput = Record<'hideInlineTitle' | 'hideRibbon' | 'hideSidebars' | 'hideStatusBar' | 'hideTabHeaders' | 'hideViewHeader', boolean>;
   const {
     inlineTitle = true,
@@ -149,7 +149,7 @@ export async function cleanObsidianUi(options?: CleanObsidianUiOptions): Promise
     transport,
     vaultPath,
     viewHeader = true
-  } = options ?? {};
+  } = options;
 
   await restoreCleanUi(transport, vaultPath);
 

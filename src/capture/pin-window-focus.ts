@@ -87,8 +87,8 @@ export interface PinWindowFocusOptions {
  * @param options - Transport and vault overrides.
  * @returns A {@link Promise} that resolves to the {@link PinnedWindowFocus}.
  */
-export async function pinWindowFocus(options?: PinWindowFocusOptions): Promise<PinnedWindowFocus> {
-  const { transport, vaultPath } = options ?? {};
+export async function pinWindowFocus(options: PinWindowFocusOptions = {}): Promise<PinnedWindowFocus> {
+  const { transport, vaultPath } = options;
 
   const isPinned = await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, boolean>>({
     callback(): boolean {

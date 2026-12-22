@@ -38,7 +38,6 @@ import eslintPluginTsdoc from 'eslint-plugin-tsdoc';
 import unicorn from 'eslint-plugin-unicorn';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path/posix';
-// eslint-disable-next-line import-x/no-rename-default -- The default export name `_default` is too confusing.
 import tseslint from 'typescript-eslint';
 
 const rootConfigFiles = [

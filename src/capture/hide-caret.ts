@@ -108,8 +108,8 @@ interface HiddenCaretState {
  * @param options - Transport and vault overrides.
  * @returns A {@link Promise} that resolves to the {@link HiddenCaret}.
  */
-export async function hideCaret(options?: HideCaretOptions): Promise<HiddenCaret> {
-  const { transport, vaultPath } = options ?? {};
+export async function hideCaret(options: HideCaretOptions = {}): Promise<HiddenCaret> {
+  const { transport, vaultPath } = options;
 
   const isHidden = await evalInObsidian(normalizeOptionalProperties<EvalInObsidianParams<Record<string, never>, boolean>>({
     callback(): boolean {
