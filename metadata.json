@@ -6657,5 +6657,16 @@
     },
     "minRecommendedInstallerVersion": "1.1.9",
     "minRecommendedElectronVersion": "28.2.3"
+  },
+  "1.16.2": {
+    "changelogUrl": {
+      "desktopCatalyst": "https://obsidian.md/changelog/2026-12-21-desktop-v1.16.2/",
+      "mobileCatalyst": "https://obsidian.md/changelog/2026-12-21-mobile-v1.16.2/"
+    },
+    "channel": "catalyst",
+    "downloads": {
+      "asar": "https://releases.obsidian.md/release/obsidian-1.16.2.asar.gz"
+    },
+    "minRecommendedInstallerVersion": "1.1.9"
   }
 }
