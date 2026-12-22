@@ -877,7 +877,9 @@ export interface Lib {
    * A bare `setConfig` can be undone. Obsidian saves it to `app.json` about
    * 1 s later, the file watcher then queues `vault.reloadConfig` (debounced by
    * 500 ms), and on a slow device that reload can read a value saved earlier
-   * and overwrite the one set since. So this helper:
+   * and overwrite the one set since. From 1.16.2 a reload leaves keys not saved
+   * yet alone, but it still drops a saved value that another program has changed
+   * in `app.json`. So this helper:
    *
    * 1. holds `vault.reloadConfig` off: it cancels a reload the debouncer has
    *    already queued, then shadows it with a function that does nothing,

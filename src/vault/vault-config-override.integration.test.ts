@@ -4,15 +4,14 @@
  * Proves `lib.useVaultConfig` / `lib.withVaultConfig` keep a vault config value from being undone by a late
  * `vault.reloadConfig`, and put the vault back exactly as they found it (AGENTS.md L101).
  *
- * The race is forced rather than waited for. Obsidian's `reloadConfig` is a 500 ms debouncer that skips a
- * reload whose `app.json` is not newer than `vault.configTs`, and sets `configTs` when it does reload. So
- * setting `configTs = 0` and calling `reloadConfig` is the late reload a slow device produces, run on
- * demand. The reload sets `configTs` when it starts, before it reads `app.json`, so `configTs` turning
- * non-zero proves a reload started, and a value is read only once the read has had time to finish. A reload
- * that should run is flushed with the debouncer's `run()`, so it starts at once. The control shows a bare
- * `setConfig`
- * losing its value to it; its debounced save is cancelled first, which is the state of a save that has not
- * reached the disk yet.
+ * The reload is forced rather than waited for: `runLateReload` calls `reloadConfig`, a 500 ms debouncer, and
+ * counts the `appearance.json` reads that complete, the last thing a reload awaits before it copies values.
+ *
+ * Two implementations of the reload are covered. Up to Obsidian 1.16.1 a reload skips files not newer than
+ * `vault.configTs` (so that is set to 0 where it exists), and drops every value the disk does not have, a
+ * value not saved yet included. From 1.16.2 there is no `configTs`, and a reload leaves the keys in
+ * `vault.unsavedConfig` alone. A saved value that `app.json` then loses to another program is dropped by
+ * both, so that is the loss the override is tested against, and it has a control of its own.
  *
  * Every closure uses the key `showLineNumber`: a boolean every Obsidian version has, harmless to flip, and
  * absent from a fresh vault's `app.json`, so the restore-by-delete path is the one exercised.
@@ -49,9 +48,23 @@ const HELD_RELOAD_WAIT_IN_MILLISECONDS = 1500;
  */
 const RELOAD_TIMEOUT_IN_MILLISECONDS = 15_000;
 
+interface LateReloadResult {
+  readonly completedReadCount: number;
+  readonly value: unknown;
+}
+
 interface OverrideContext {
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Written by one evaluation, read by the next.
   override?: VaultConfigOverride;
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Written by one evaluation, read by the next.
+  reloadConfigBefore?: unknown;
+}
+
+interface RunLateReloadParams {
+  /**
+   * Whether the reload is expected to be held off, so its absence is waited out instead of its end.
+   */
+  readonly isHeld: boolean;
 }
 
 describe('useVaultConfig', () => {
@@ -75,147 +88,83 @@ describe('useVaultConfig', () => {
     });
   });
 
-  it('should lose a bare setConfig to a late reload (control)', async () => {
-    const result = await evalInObsidian({
-      async callback({ app, lib: { waitUntil }, reloadTimeoutInMilliseconds }) {
+  it('should lose a bare setConfig to a late reload, unless Obsidian keeps unsaved keys (control)', async () => {
+    const before = await evalInObsidian({
+      callback({ app }) {
         const original = app.vault.getConfig('showLineNumber');
         app.vault.setConfig('showLineNumber', !original);
+        // The state of a save that has not reached the disk yet.
         app.vault.requestSaveConfig.cancel();
-        const afterSet = app.vault.getConfig('showLineNumber');
-
-        // Run at once rather than after the debounce.
-        app.vault.configTs = 0;
-        app.vault.reloadConfig();
-        await app.vault.reloadConfig.run();
-        // Not `configTs !== 0`: the reload sets `configTs` before it reads `app.json`, so that would pass
-        // Before the value is copied. A control that never reverts times out here, which fails it.
-        await waitUntil({
-          message: 'the late reload to put the value saved on disk back',
-          predicate: () => app.vault.getConfig('showLineNumber') === original,
-          timeoutInMilliseconds: reloadTimeoutInMilliseconds
-        });
-        const afterReload = app.vault.getConfig('showLineNumber');
-        if (afterReload !== original) {
-          app.vault.setConfig('showLineNumber', original);
-          await app.vault.saveConfig();
-        }
-        return { afterReload, afterSet, original };
-      },
-      input: { reloadTimeoutInMilliseconds: RELOAD_TIMEOUT_IN_MILLISECONDS },
-      vaultPath: vault.path
-    });
-
-    expect(result.afterSet).toBe(!result.original);
-    expect(result.afterReload).toBe(result.original);
-  }, TEST_TIMEOUT_IN_MILLISECONDS);
-
-  it('should keep the value through a late reload, save it, and restore the vault exactly', async () => {
-    const result = await evalInObsidian({
-      async callback({ app, heldReloadWaitInMilliseconds, lib: { useVaultConfig, waitUntil }, reloadTimeoutInMilliseconds }) {
-        // Not inline: an assignment after an `await` reads as a race to `require-atomic-updates`.
-        function requestLateReload(): void {
-          app.vault.configTs = 0;
-          app.vault.reloadConfig();
-        }
-
-        async function runLateReload(): Promise<void> {
-          requestLateReload();
-          await app.vault.reloadConfig.run();
-        }
-
-        const reloadConfigBefore: unknown = Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value;
-        const wasPresent = Object.hasOwn(app.vault.config, 'showLineNumber');
-        const original = app.vault.getConfig('showLineNumber');
-
-        const override = await useVaultConfig({ values: { showLineNumber: !original } });
-        const appJson = await app.vault.adapter.read(`${app.vault.configDir}/app.json`);
-        const onDisk = JSON.parse(appJson) as Record<string, unknown>;
-
-        requestLateReload();
-        await sleep(heldReloadWaitInMilliseconds);
-        const hasHeldReloadRun = app.vault.configTs !== 0;
-        const afterHeldReload = app.vault.getConfig('showLineNumber');
-        const { heldReloadCount } = override;
-
-        await override.restore();
-        const afterRestore = app.vault.getConfig('showLineNumber');
-        const isPresentAfterRestore = Object.hasOwn(app.vault.config, 'showLineNumber');
-        const isReloadConfigBack = Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value === reloadConfigBefore;
-
-        await runLateReload();
-        await waitUntil({
-          message: 'the reload let through after restore to run',
-          predicate: () => app.vault.configTs !== 0,
-          timeoutInMilliseconds: reloadTimeoutInMilliseconds
-        });
-        // `configTs` is set before the reload reads `app.json`, so give the read time to finish.
-        await sleep(heldReloadWaitInMilliseconds);
-        const afterRealReload = app.vault.getConfig('showLineNumber');
-
         return {
-          afterHeldReload,
-          afterRealReload,
-          afterRestore,
-          hasHeldReloadRun,
-          heldReloadCount,
-          isPresentAfterRestore,
-          isReloadConfigBack,
-          onDiskValue: onDisk['showLineNumber'],
-          original,
-          wasPresent
+          afterSet: app.vault.getConfig('showLineNumber'),
+          areUnsavedKeysKept: 'unsavedConfig' in app.vault,
+          original
         };
       },
-      input: {
-        heldReloadWaitInMilliseconds: HELD_RELOAD_WAIT_IN_MILLISECONDS,
-        reloadTimeoutInMilliseconds: RELOAD_TIMEOUT_IN_MILLISECONDS
+      vaultPath: vault.path
+    });
+
+    const reload = await runLateReload({ isHeld: false });
+    await resetValue();
+
+    expect(before.afterSet).toBe(!before.original);
+    expect(reload.completedReadCount).toBeGreaterThan(0);
+    expect(reload.value).toBe(before.areUnsavedKeysKept ? !before.original : before.original);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('should lose a saved value to a reload once another program drops it from app.json (control)', async () => {
+    const original = await evalInObsidian({
+      async callback({ app }): Promise<unknown> {
+        const value = app.vault.getConfig('showLineNumber');
+        app.vault.setConfig('showLineNumber', !value);
+        await app.vault.saveConfig();
+        app.vault.requestSaveConfig.cancel();
+        return value;
       },
       vaultPath: vault.path
     });
 
-    expect(result.onDiskValue).toBe(!result.original);
-    expect(result.hasHeldReloadRun).toBe(false);
-    expect(result.afterHeldReload).toBe(!result.original);
-    expect(result.heldReloadCount).toBeGreaterThan(0);
-    expect(result.afterRestore).toBe(result.original);
-    expect(result.isPresentAfterRestore).toBe(result.wasPresent);
-    expect(result.isReloadConfigBack).toBe(true);
-    expect(result.afterRealReload).toBe(result.original);
+    await dropValueFromAppJson();
+    const reload = await runLateReload({ isHeld: false });
+    await resetValue();
+
+    expect(reload.completedReadCount).toBeGreaterThan(0);
+    expect(reload.value).toBe(original);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
-  it('should hold the value across evaluations when kept on a ContextId', async () => {
+  it('should keep the value through a late reload, across evaluations, and restore the vault exactly', async () => {
     const contextId = new ContextId<OverrideContext>();
     try {
-      const original = await evalInObsidian({
-        async callback({ app, context, lib: { useVaultConfig } }): Promise<unknown> {
-          const value = app.vault.getConfig('showLineNumber');
-          context.override = await useVaultConfig({ values: { showLineNumber: !value } });
-          return value;
-        },
-        contextId,
-        vaultPath: vault.path
-      });
-
-      const between = await evalInObsidian({
-        async callback({ app, context, heldReloadWaitInMilliseconds, lib: { getVaultConfigOverride } }) {
-          app.vault.configTs = 0;
-          app.vault.reloadConfig();
-          await sleep(heldReloadWaitInMilliseconds);
+      const before = await evalInObsidian({
+        async callback({ app, context, lib: { useVaultConfig } }) {
+          context.reloadConfigBefore = Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value;
+          const wasPresent = Object.hasOwn(app.vault.config, 'showLineNumber');
+          const original = app.vault.getConfig('showLineNumber');
+          context.override = await useVaultConfig({ values: { showLineNumber: !original } });
+          const appJson = await app.vault.adapter.read(`${app.vault.configDir}/app.json`);
           return {
-            hasHeldReloadRun: app.vault.configTs !== 0,
-            isSameOverride: getVaultConfigOverride() === context.override,
-            value: app.vault.getConfig('showLineNumber')
+            onDiskValue: (JSON.parse(appJson) as Record<string, unknown>)['showLineNumber'],
+            original,
+            wasPresent
           };
         },
         contextId,
-        input: { heldReloadWaitInMilliseconds: HELD_RELOAD_WAIT_IN_MILLISECONDS },
         vaultPath: vault.path
       });
+
+      await dropValueFromAppJson();
+      const heldReload = await runLateReload({ isHeld: true });
 
       const afterRestore = await evalInObsidian({
         async callback({ app, context, lib: { getVaultConfigOverride } }) {
+          const isSameOverride = getVaultConfigOverride() === context.override;
           await context.override?.restore();
           return {
             hasOverride: getVaultConfigOverride() !== null,
+            heldReloadCount: context.override?.heldReloadCount ?? 0,
+            isPresent: Object.hasOwn(app.vault.config, 'showLineNumber'),
+            isReloadConfigBack: Object.getOwnPropertyDescriptor(app.vault, 'reloadConfig')?.value === context.reloadConfigBefore,
+            isSameOverride,
             value: app.vault.getConfig('showLineNumber')
           };
         },
@@ -223,8 +172,20 @@ describe('useVaultConfig', () => {
         vaultPath: vault.path
       });
 
-      expect(between).toEqual({ hasHeldReloadRun: false, isSameOverride: true, value: !original });
-      expect(afterRestore).toEqual({ hasOverride: false, value: original });
+      const realReload = await runLateReload({ isHeld: false });
+
+      expect(before.onDiskValue).toBe(!before.original);
+      expect(heldReload).toEqual({ completedReadCount: 0, value: !before.original });
+      expect(afterRestore.heldReloadCount).toBeGreaterThan(0);
+      expect(afterRestore).toMatchObject({
+        hasOverride: false,
+        isPresent: before.wasPresent,
+        isReloadConfigBack: true,
+        isSameOverride: true,
+        value: before.original
+      });
+      expect(realReload.completedReadCount).toBeGreaterThan(0);
+      expect(realReload.value).toBe(before.original);
     } finally {
       await contextId.dispose(vault.path);
     }
@@ -265,4 +226,72 @@ describe('useVaultConfig', () => {
     expect(result.afterThrow).toBe(result.original);
     expect(result.hasOverride).toBe(false);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  /**
+   * Rewrites `app.json` without the value, as another program would, so the disk no longer has it.
+   */
+  async function dropValueFromAppJson(): Promise<void> {
+    await evalInObsidian({
+      async callback({ app }): Promise<void> {
+        const appJsonPath = `${app.vault.configDir}/app.json`;
+        const config = JSON.parse(await app.vault.adapter.read(appJsonPath)) as Record<string, unknown>;
+        delete config['showLineNumber'];
+        await app.vault.adapter.write(appJsonPath, JSON.stringify(config));
+      },
+      vaultPath: vault.path
+    });
+  }
+
+  /**
+   * Takes the key out of the config again, so every case starts from a vault that does not carry it.
+   */
+  async function resetValue(): Promise<void> {
+    await evalInObsidian({
+      async callback({ app }): Promise<void> {
+        app.vault.setConfig('showLineNumber', undefined);
+        await app.vault.saveConfig();
+      },
+      vaultPath: vault.path
+    });
+  }
+
+  async function runLateReload(params: RunLateReloadParams): Promise<LateReloadResult> {
+    return await evalInObsidian({
+      async callback({ app, heldReloadWaitInMilliseconds, isHeld, lib: { waitUntil }, reloadTimeoutInMilliseconds }): Promise<LateReloadResult> {
+        const originalReadConfigJson = app.vault.readConfigJson.bind(app.vault);
+        let completedReadCount = 0;
+        app.vault.readConfigJson = async (config: string): Promise<null | object> => {
+          const result = await originalReadConfigJson(config);
+          if (config === 'appearance') {
+            completedReadCount++;
+          }
+          return result;
+        };
+        try {
+          if ('configTs' in app.vault) {
+            app.vault.configTs = 0;
+          }
+          app.vault.reloadConfig();
+          if (isHeld) {
+            await sleep(heldReloadWaitInMilliseconds);
+          } else {
+            await waitUntil({
+              message: 'the late reload to read the config files',
+              predicate: () => completedReadCount > 0,
+              timeoutInMilliseconds: reloadTimeoutInMilliseconds
+            });
+          }
+          return { completedReadCount, value: app.vault.getConfig('showLineNumber') };
+        } finally {
+          app.vault.readConfigJson = originalReadConfigJson;
+        }
+      },
+      input: {
+        heldReloadWaitInMilliseconds: HELD_RELOAD_WAIT_IN_MILLISECONDS,
+        isHeld: params.isHeld,
+        reloadTimeoutInMilliseconds: RELOAD_TIMEOUT_IN_MILLISECONDS
+      },
+      vaultPath: vault.path
+    });
+  }
 });

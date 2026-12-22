@@ -132,7 +132,7 @@ The clipboard is also `Disposable` where the renderer has `Symbol.dispose` (Elec
 
 ## `useVaultConfig` — vault settings a late reload cannot undo
 
-**Use `lib.useVaultConfig({ values })` or `lib.withVaultConfig({ values, callback })` instead of a bare `app.vault.setConfig` in a test.** A bare `setConfig` can be undone a second later. Obsidian saves the change to `app.json` through a 1 s debounce, its file watcher sees the write and calls `vault.reloadConfig`, a 500 ms debouncer, and on a slow device that reload can read a value saved earlier and overwrite the one the test has set since. A plugin's Android suite failed this way twice in a row.
+**Use `lib.useVaultConfig({ values })` or `lib.withVaultConfig({ values, callback })` instead of a bare `app.vault.setConfig` in a test.** A bare `setConfig` can be undone a second later. Obsidian saves the change to `app.json` through a 1 s debounce, its file watcher sees the write and calls `vault.reloadConfig`, a 500 ms debouncer, and on a slow device that reload can read a value saved earlier and overwrite the one the test has set since. A plugin's Android suite failed this way twice in a row. Obsidian 1.16.2 and later leave a value that is not saved yet alone, but a reload there still drops a saved one that another program, such as a sync client, has changed in `app.json`. The override holds both off.
 
 `useVaultConfig`:
 

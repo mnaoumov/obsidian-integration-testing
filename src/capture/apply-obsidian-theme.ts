@@ -13,7 +13,9 @@
  * suite that set the dark theme shoots every frame light, silently writing over
  * the frames it has committed. Read from the 1.14.2 `app.js`, and reproduced in a
  * plugin's capture suite: one external rewrite of `app.json` straight after
- * `changeTheme` turned all five of its desktop frames light.
+ * `changeTheme` turned all five of its desktop frames light. Obsidian 1.16.2 fixed
+ * this itself: its reload leaves keys not saved yet alone. Earlier versions, the
+ * public one included when that was read, still lose the theme.
  *
  * {@link applyObsidianTheme} saves the config at once, so a reload finds the
  * theme on disk and has nothing to drop, and waits until the body carries the
