@@ -27,7 +27,7 @@ const PLUGIN_SOURCE = `const { Plugin } = require('obsidian');
 class P extends Plugin {
   async onload() {
     await new Promise((resolve) => { window.setTimeout(resolve, ${String(SLOW_ONLOAD_IN_MILLISECONDS)}); });
-    window.obsidianIntegrationTestingSlowLayout = { isFinished: true };
+    this.isOnloadFinished = true;
   }
 }
 module.exports = P; exports.default = P;
@@ -82,7 +82,7 @@ describe('a vault whose layout takes longer than the per-eval cap and the defaul
       try {
         const state = JSON.parse(
           await connection.invoke(
-            'JSON.stringify({ isOnloadFinished: window.obsidianIntegrationTestingSlowLayout?.isFinished === true, layoutReady: app.workspace.layoutReady })'
+            `JSON.stringify({ isOnloadFinished: app.plugins.getPlugin('${PLUGIN_ID}')?.isOnloadFinished === true, layoutReady: app.workspace.layoutReady })`
           )
         ) as SlowLayoutState;
         expect(state).toEqual({ isOnloadFinished: true, layoutReady: true });
