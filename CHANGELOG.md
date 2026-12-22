@@ -118,7 +118,7 @@ This release has 1 breaking change and 2 fixes. 3 maintenance commits (tests, bu
 ### Fixed
 
 - **cdp:** fail commands in flight when the CDP socket closes
-- **android:** stop IME compositions landing twice on Android (#2)
+- **android:** stop IME compositions landing twice on Android ([#2](https://github.com/mnaoumov/obsidian-integration-testing/issues/2))
 
 ## 17.10.0
 
@@ -126,7 +126,7 @@ This release has 1 new feature, 3 fixes and 1 documentation change. 2 maintenanc
 
 ### New
 
-- composeIntoEditor: type through IME composition (#2)
+- composeIntoEditor: type through IME composition ([#2](https://github.com/mnaoumov/obsidian-integration-testing/issues/2))
 
 ### Fixed
 
