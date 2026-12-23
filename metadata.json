@@ -6660,13 +6660,21 @@
   },
   "1.16.2": {
     "changelogUrl": {
+      "desktop": "https://obsidian.md/changelog/2026-12-22-desktop-v1.16.2/",
       "desktopCatalyst": "https://obsidian.md/changelog/2026-12-21-desktop-v1.16.2/",
+      "mobile": "https://obsidian.md/changelog/2026-12-22-mobile-v1.16.2/",
       "mobileCatalyst": "https://obsidian.md/changelog/2026-12-21-mobile-v1.16.2/"
     },
-    "channel": "catalyst",
+    "channel": "public+catalyst",
     "downloads": {
-      "asar": "https://releases.obsidian.md/release/obsidian-1.16.2.asar.gz"
+      "apk": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/Obsidian-1.16.2.apk",
+      "asar": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/obsidian-1.16.2.asar.gz",
+      "dmg": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/Obsidian-1.16.2.dmg",
+      "exe": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/Obsidian-1.16.2.exe",
+      "tar": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/obsidian-1.16.2.tar.gz"
     },
-    "minRecommendedInstallerVersion": "1.1.9"
+    "minRecommendedInstallerVersion": "1.1.9",
+    "releaseUrl": "https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.16.2",
+    "minRecommendedElectronVersion": "28.2.3"
   }
 }
