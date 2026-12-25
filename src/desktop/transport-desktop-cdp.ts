@@ -472,7 +472,16 @@ const OWNED_WINDOW_HIDE_POLL_INTERVAL_IN_MILLISECONDS = 250;
 
 /**
  * Builds the renderer expression that moves the owned window just beyond the right
- * edge of all displays.
+ * edge of all displays and gives the OS focus back.
+ *
+ * Obsidian shows its window with the focus, and the move alone leaves it there, so
+ * the user's typing would go to a window nobody can see. On Windows
+ * `setFocusable(false)` hands the focus to the window that had it and keeps the
+ * window from taking it again. The page keeps behaving as focused through
+ * {@link DesktopCdpTransport.emulatePageFocus}. It is called only while Electron
+ * reports the window focused: on a window that already lost the focus it activates
+ * the next one down, taking the focus from whatever the user is in. Other platforms
+ * are left alone, since only Windows was measured (L15).
  *
  * It resolves the Electron remote bridge two ways so BOTH modern and old Obsidian
  * can be moved: modern injects `window.electron.remote`; old versions (no
@@ -486,7 +495,7 @@ const OWNED_WINDOW_HIDE_POLL_INTERVAL_IN_MILLISECONDS = 250;
  * Written in ES5 style, since it must parse on the oldest supported renderers (L26).
  *
  * @param shouldSkipWhenOffscreen - Whether to leave a window already off-screen
- *   alone, answering `already-offscreen`.
+ *   where it is, answering `already-offscreen`.
  * @returns The expression; it evaluates to `moved`, `already-offscreen`,
  *   `not-ready` or `no-bridge`.
  */
@@ -500,12 +509,20 @@ function buildMoveOwnedWindowOffscreenExpression(shouldSkipWhenOffscreen: boolea
       return (typeof window.app === 'undefined') ? 'not-ready' : 'no-bridge';
     }
     var win = remote.getCurrentWindow();
+    var isWindows = typeof process !== 'undefined' && process.platform === 'win32';
+    function giveFocusBack() {
+      if (isWindows && typeof win.isFocusable === 'function' && win.isFocusable() && win.isFocused()) {
+        win.setFocusable(false);
+      }
+    }
     var displays = remote.screen.getAllDisplays();
     var maxRight = Math.max.apply(null, displays.map(function (display) { return display.bounds.x + display.bounds.width; }));
     if (${String(shouldSkipWhenOffscreen)} && win.getPosition()[0] >= maxRight) {
+      giveFocusBack();
       return 'already-offscreen';
     }
     win.setPosition(maxRight + ${String(OWNED_WINDOW_OFFSCREEN_MARGIN_IN_PIXELS)}, 0);
+    giveFocusBack();
     return 'moved';
   })()`;
 }
@@ -1434,6 +1451,32 @@ ull.
   }
 
   /**
+   * Makes a hidden owned window's page behave as focused, although the window gave
+   * the OS focus back (see {@link buildMoveOwnedWindowOffscreenExpression}).
+   *
+   * A page of a window without the focus gets no `focus` event and answers `false`
+   * to `document.hasFocus()`. The page keeps its focus through the hand-back itself,
+   * but loses it for good on its next reload. The emulation holds for every session
+   * on the page and ends with the socket that asked for it, so it is asked for on
+   * each new one. Best-effort: a failure is logged, never thrown.
+   *
+   * @param ws - The connection to the vault's window.
+   */
+  private async emulatePageFocus(ws: WebSocket): Promise<void> {
+    if (process.platform !== 'win32' || this.ownedConfig === undefined || !shouldHideObsidianApp(this.isObsidianAppVisible)) {
+      return;
+    }
+    try {
+      const response = await this.sendCommand(ws, 'Emulation.setFocusEmulationEnabled', { enabled: true });
+      if (response.error) {
+        log(`[cdp-transport] The page refused the focus emulation (non-fatal): ${response.error.message}`);
+      }
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not turn the page's focus emulation on (non-fatal): ${errorToString(error)}`);
+    }
+  }
+
+  /**
    * Sets `enable-plugin-<vaultId>` in Obsidian's localStorage to prevent
    * the "Do you trust the author of this vault?" dialog from appearing
    * when a vault with community plugins is opened for the first time.
@@ -1477,6 +1520,7 @@ ull.
     const target = await this.findTargetForVault(vaultPath);
     this.ws = await this.connectToTarget(target);
     this.activeVaultPath = vaultPath;
+    await this.emulatePageFocus(this.ws);
     const viewport = this.viewportOverrides.get(vaultPath);
     if (viewport) {
       await this.sendCommand(this.ws, 'Emulation.setDeviceMetricsOverride', buildMobileLayoutOverridePayload(viewport));
@@ -1517,8 +1561,8 @@ ull.
   }
 
   /**
-   * Checks, once the owned vault is ready, that a hidden window is still off-screen,
-   * and moves it there when it is not.
+   * Checks, once the owned vault is ready, that a hidden window is still off-screen
+   * and without the OS focus, and puts right whichever is not so.
    *
    * The early move in {@link moveOwnedWindowOffscreen} is bounded at 20 s, and a
    * loaded host can boot past that before the Electron remote bridge answers, so the
@@ -1789,10 +1833,10 @@ ull.
   }
 
   /**
-   * Moves the owned instance's window off-screen so a hidden run never steals
-   * focus. Uses Electron's remote bridge (`window.electron.remote`) — the only
-   * cross-platform way to reposition the window — placing it just beyond the
-   * right edge of all displays. The window stays "visible" to Chromium (so
+   * Moves the owned instance's window off-screen and gives the OS focus back, so a
+   * hidden run does not keep it. Uses Electron's remote bridge
+   * (`window.electron.remote`) — the only cross-platform way to reposition the
+   * window — placing it just beyond the right edge of all displays. The window stays "visible" to Chromium (so
    * timers, `requestAnimationFrame`, `:hover`, and trusted input keep working),
    * unlike minimizing, which would freeze `requestAnimationFrame`.
    *
