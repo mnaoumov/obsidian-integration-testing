@@ -106,10 +106,15 @@ A tab that legitimately draws no `.setting-item-name` rows (Hotkeys, for instanc
 
 `useInMemoryClipboard` replaces the window's clipboard with one held in memory until you restore it:
 
-- `navigator.clipboard`'s `writeText`, `readText`, `write` and `read` (text and HTML items).
-- Electron's `clipboard` module (`readText`, `writeText`, `readHTML`, `writeHTML`, `write`, `clear`), when the window has `require` and the shell still gives a renderer that module (Electron 45, in the Obsidian 1.16.2 installer, does not). That module is shared by every window, so it is replaced for all of them.
+- `navigator.clipboard`'s `writeText`, `readText`, `write` and `read` (text, HTML and PNG items).
+- Electron's `clipboard` module (`readText`, `writeText`, `readHTML`, `writeHTML`, `readImage`, `writeImage`, `read`, `readBuffer`, `write`, `has`, `availableFormats`, `clear`), when the window has `require` and the shell still gives a renderer that module (Electron 45, in the Obsidian 1.16.2 installer, does not). That module is shared by every window, so it is replaced for all of them.
+- `electron.remote.clipboard`, the main process's clipboard, in the window and in the main window. Obsidian pastes an image or a file through it. It has the methods the shell's own has: synchronous ones up to Electron 43, promise-based ones from Electron 44.
 
-It returns the clipboard: `text` and `html` are what it holds now, `writtenTexts` lists every text written, oldest first, and `restore()` puts the original methods back. Seed it with `text` or `html`, and pass `window` for a popout.
+It returns the clipboard: `text`, `html`, `pngImage` (the bytes) and `filePath` are what it holds now, `writtenTexts` lists every text written, oldest first, and `restore()` puts the original methods back. Seed it with `text`, `html`, `pngImage` or `filePath`, and pass `window` for a popout. A write replaces everything the clipboard held, as on a real one.
+
+`pngImage` is what a copied image looks like to Obsidian, and `filePath` is a file copied in the system's file manager. Only Electron's clipboards hand a file out, so `filePath` has no effect on mobile.
+
+Two routes still reach the system clipboard: code that kept a reference to `electron.remote` from before the clipboard was installed or that calls `require('@electron/remote')`, and a paste the browser itself performs (`webContents.paste()`, a trusted `Mod+V`), whose `ClipboardEvent` Chromium fills in.
 
 ```ts
 const copied = await evalInObsidian({

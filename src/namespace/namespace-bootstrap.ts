@@ -426,11 +426,19 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
   // The argument of Electron's `clipboard.write`, as far as the in-memory clipboard keeps it.
   interface ElectronClipboardData {
     readonly html?: string;
+    readonly image?: NativeImageLike;
     readonly text?: string;
   }
 
   // The part of `require('electron')` the in-memory clipboard reaches.
   interface ElectronModuleLike {
+    readonly clipboard?: object;
+    readonly nativeImage: NativeImageModuleLike;
+    readonly remote?: ElectronRemoteLike;
+  }
+
+  // The part of `electron.remote` the in-memory clipboard reaches.
+  interface ElectronRemoteLike {
     readonly clipboard?: object;
   }
 
@@ -440,13 +448,35 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     readonly require?: (id: string) => unknown;
   }
 
+  // One write to an in-memory clipboard. It replaces everything the clipboard held.
+  interface InMemoryClipboardEntry {
+    readonly html?: string;
+    readonly pngImage?: Uint8Array;
+    readonly text?: string;
+  }
+
   // What an in-memory clipboard holds.
   interface InMemoryClipboardState {
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: each write clears it.
+    filePath: null | string;
     // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: each write replaces it.
     html: string;
     // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: each write replaces it.
+    pngImage: null | Uint8Array<ArrayBuffer>;
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Mutable: each write replaces it.
     text: string;
     readonly writtenTexts: string[];
+  }
+
+  // The part of Electron's `NativeImage` the in-memory clipboard calls.
+  interface NativeImageLike {
+    readonly toPNG: () => Uint8Array;
+  }
+
+  // The part of Electron's `nativeImage` module the in-memory clipboard calls.
+  interface NativeImageModuleLike {
+    readonly createEmpty: () => NativeImageLike;
+    readonly createFromBuffer: (buffer: Uint8Array) => NativeImageLike;
   }
 
   // The members of the harness page state this bootstrap installs.
@@ -1878,83 +1908,196 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     pageState.inMemoryClipboard?.restore();
 
     const state: InMemoryClipboardState = {
+      filePath: clipboardOptions?.filePath ?? null,
       html: clipboardOptions?.html ?? '',
+      pngImage: clipboardOptions?.pngImage ? new Uint8Array(clipboardOptions.pngImage) : null,
       text: clipboardOptions?.text ?? '',
       writtenTexts: []
     };
 
-    // A real clipboard holds one entry, so writing text drops the HTML that was there.
-    function writeText(text: string): void {
-      state.text = text;
-      state.html = '';
-      state.writtenTexts.push(text);
+    // A real clipboard holds one entry, so writing text alone drops the HTML, the image and the file that were there.
+    function writeEntry(entry: InMemoryClipboardEntry): void {
+      state.filePath = null;
+      state.html = entry.html ?? '';
+      state.pngImage = entry.pngImage ? new Uint8Array(entry.pngImage) : null;
+      state.text = entry.text ?? '';
+      if (entry.text !== undefined) {
+        state.writtenTexts.push(entry.text);
+      }
+    }
+
+    // The items may be this window's, or `@electron/remote` proxies of the main process's (Obsidian copies an
+    // Image that way on Electron 44 and later).
+    async function writeItems(items: readonly ClipboardItem[]): Promise<void> {
+      let entry: InMemoryClipboardEntry = {};
+      for (const item of items) {
+        const text = await readClipboardItemType(item, 'text/plain');
+        const html = await readClipboardItemType(item, 'text/html');
+        const imageBlob = item.types.includes('image/png') ? await item.getType('image/png') : null;
+        entry = {
+          ...entry,
+          ...(text !== null && { text }),
+          ...(html !== null && { html }),
+          ...(imageBlob && { pngImage: new Uint8Array(await imageBlob.arrayBuffer()) })
+        };
+      }
+      writeEntry(entry);
+    }
+
+    function getBlobs(): Map<string, Blob> {
+      const blobs = new Map<string, Blob>();
+      if (state.text !== '') {
+        blobs.set('text/plain', new Blob([state.text], { type: 'text/plain' }));
+      }
+      if (state.html !== '') {
+        blobs.set('text/html', new Blob([state.html], { type: 'text/html' }));
+      }
+      if (state.pngImage) {
+        blobs.set('image/png', new Blob([state.pngImage], { type: 'image/png' }));
+      }
+      return blobs;
     }
 
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `navigator.clipboard` is missing in an insecure context, though the DOM lib declares it.
     const navigatorSavedMethods = targetWindow.navigator.clipboard
       ? replaceMethods(targetWindow.navigator.clipboard, {
         read(): Promise<ClipboardItem[]> {
-          const entries = [['text/plain', state.text], ['text/html', state.html]]
-            .filter(([, value]) => value !== '')
-            .map(([type = '', value = '']) => [type, new Blob([value], { type })] as const);
-          return Promise.resolve(entries.length === 0 ? [] : [new targetWindow.ClipboardItem(Object.fromEntries(entries))]);
+          const blobs = getBlobs();
+          return Promise.resolve(blobs.size === 0 ? [] : [new targetWindow.ClipboardItem(Object.fromEntries(blobs))]);
         },
         readText(): Promise<string> {
           return Promise.resolve(state.text);
         },
-        async write(items: ClipboardItem[]): Promise<void> {
-          let text: null | string = null;
-          let html: null | string = null;
-          for (const item of items) {
-            text = await readClipboardItemType(item, 'text/plain') ?? text;
-            html = await readClipboardItemType(item, 'text/html') ?? html;
-          }
-          if (text === null) {
-            state.text = '';
-          } else {
-            writeText(text);
-          }
-          state.html = html ?? '';
-        },
+        write: writeItems,
         writeText(text: string): Promise<void> {
-          writeText(text);
+          writeEntry({ text });
           return Promise.resolve(undefined);
         }
       })
       : null;
 
-    const electronClipboard = getElectronClipboard(targetWindow);
-    const electronSavedMethods = electronClipboard
-      ? replaceMethods(electronClipboard, {
-        clear(): void {
-          state.text = '';
-          state.html = '';
-        },
-        readHTML(): string {
-          return state.html;
-        },
-        readText(): string {
-          return state.text;
-        },
-        write(data: ElectronClipboardData): void {
-          if (data.text === undefined) {
-            state.text = '';
-          } else {
-            writeText(data.text);
-          }
-          state.html = data.html ?? '';
-        },
-        writeHTML(markup: string): void {
-          state.text = '';
-          state.html = markup;
-        },
-        writeText(text: string): void {
-          writeText(text);
+    // Windows' name for a copied file's path. Electron 44 and later wrap it in a type name of their own.
+    const FILE_NAME_FORMAT = 'FileNameW';
+    const MODERN_FILE_NAME_FORMAT = `electron application/osclipboard;format="${FILE_NAME_FORMAT}"`;
+
+    function requireNode(id: string): unknown {
+      return targetWindow.require?.(id);
+    }
+
+    function encodeFileName(filePath: string): Uint8Array<ArrayBuffer> {
+      const { Buffer: NodeBuffer } = requireNode('buffer') as typeof import('node:buffer');
+      return NodeBuffer.from(`${filePath}\0`, 'utf16le');
+    }
+
+    function getFileUrl(filePath: string): string {
+      return (requireNode('url') as typeof import('node:url')).pathToFileURL(filePath).href;
+    }
+
+    function getFormats(): string[] {
+      return [...getBlobs().keys(), ...(state.filePath === null ? [] : ['text/uri-list'])];
+    }
+
+    // The synchronous clipboard of Electron 43 and earlier, in the renderer and in the main process alike.
+    const legacyMethods = {
+      availableFormats(): string[] {
+        return getFormats();
+      },
+      clear(): void {
+        writeEntry({});
+      },
+      has(format: string): boolean {
+        return getFormats().includes(format);
+      },
+      read(format: string): string {
+        if (state.filePath !== null && ['public.file-url', 'text/uri-list'].includes(format)) {
+          return getFileUrl(state.filePath);
         }
-      })
-      : null;
+        if (format === 'text/plain') {
+          return state.text;
+        }
+        return format === 'text/html' ? state.html : '';
+      },
+      readBuffer(format: string): Uint8Array {
+        const { Buffer: NodeBuffer } = requireNode('buffer') as typeof import('node:buffer');
+        if (format === FILE_NAME_FORMAT && state.filePath !== null) {
+          return encodeFileName(state.filePath);
+        }
+        return format === 'image/png' && state.pngImage ? NodeBuffer.from(state.pngImage) : NodeBuffer.alloc(0);
+      },
+      readHTML(): string {
+        return state.html;
+      },
+      readImage(): NativeImageLike {
+        const { Buffer: NodeBuffer } = requireNode('buffer') as typeof import('node:buffer');
+        const { nativeImage } = requireNode('electron') as ElectronModuleLike;
+        return state.pngImage ? nativeImage.createFromBuffer(NodeBuffer.from(state.pngImage)) : nativeImage.createEmpty();
+      },
+      readText(): string {
+        return state.text;
+      },
+      write(data: ElectronClipboardData): void {
+        const { image, ...entry } = data;
+        writeEntry(image ? { ...entry, pngImage: image.toPNG() } : entry);
+      },
+      writeHTML(markup: string): void {
+        writeEntry({ html: markup });
+      },
+      writeImage(image: NativeImageLike): void {
+        writeEntry({ pngImage: image.toPNG() });
+      },
+      writeText(text: string): void {
+        writeEntry({ text });
+      }
+    };
+
+    // The promise-based clipboard the main process has from Electron 44.
+    const modernMethods = {
+      clear(): Promise<void> {
+        writeEntry({});
+        return Promise.resolve(undefined);
+      },
+      has(format: string): Promise<boolean> {
+        return Promise.resolve(getFormats().includes(format));
+      },
+      read(): Promise<unknown[]> {
+        const blobs = getBlobs();
+        if (state.filePath !== null) {
+          blobs.set('text/uri-list', new Blob([getFileUrl(state.filePath)], { type: 'text/uri-list' }));
+          blobs.set(MODERN_FILE_NAME_FORMAT, new Blob([encodeFileName(state.filePath)]));
+        }
+        if (blobs.size === 0) {
+          return Promise.resolve([]);
+        }
+        // A plain object, since a renderer's `ClipboardItem` need not accept Electron's own type names.
+        return Promise.resolve([{
+          getType(type: string): Promise<Blob> {
+            const blob = blobs.get(type);
+            return blob ? Promise.resolve(blob) : Promise.reject(new Error(`The in-memory clipboard holds no ${type}.`));
+          },
+          types: [...blobs.keys()]
+        }]);
+      },
+      readText(): Promise<string> {
+        return Promise.resolve(state.text);
+      },
+      write: writeItems,
+      writeImage(image: NativeImageLike): Promise<void> {
+        writeEntry({ pngImage: image.toPNG() });
+        return Promise.resolve(undefined);
+      },
+      writeText(text: string): Promise<void> {
+        writeEntry({ text });
+        return Promise.resolve(undefined);
+      }
+    };
+
+    const electronClipboard = getElectronClipboard(targetWindow);
+    const electronSavedMethods = electronClipboard ? replaceMethods(electronClipboard, legacyMethods) : null;
+
+    const remoteSavedMethods = replaceElectronRemoteClipboard(targetWindow, legacyMethods, modernMethods);
 
     if (navigatorSavedMethods === null && electronSavedMethods === null) {
+      restoreMethods(remoteSavedMethods);
       throw new Error('useInMemoryClipboard: the window has neither `navigator.clipboard` nor Electron\'s `clipboard` module to replace.');
     }
 
@@ -1964,6 +2107,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         return;
       }
       isRestored = true;
+      restoreMethods(remoteSavedMethods);
       restoreMethods(electronSavedMethods ?? []);
       restoreMethods(navigatorSavedMethods ?? []);
       if (pageState.inMemoryClipboard === clipboard) {
@@ -1972,10 +2116,17 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     }
 
     const clipboardBase = {
+      get filePath(): null | string {
+        return state.filePath;
+      },
       get html(): string {
         return state.html;
       },
       isElectronClipboardReplaced: electronSavedMethods !== null,
+      isElectronRemoteClipboardReplaced: remoteSavedMethods.length > 0,
+      get pngImage(): null | Uint8Array {
+        return state.pngImage;
+      },
       restore,
       get text(): string {
         return state.text;
@@ -1991,6 +2142,32 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     const clipboard = clipboardBase as InMemoryClipboard;
     pageState.inMemoryClipboard = clipboard;
     return clipboard;
+  }
+
+  // Replaces `electron.remote.clipboard`. Obsidian's code runs in the main window and reads that window's
+  // `electron.remote`, whichever window is pasted into, so the main window's is replaced beside the target's.
+  // `electron.remote.clipboard` is a non-configurable getter, and the object it returns is a proxy of the main
+  // Process's, where an assigned method would land. So `electron.remote` is replaced by an object that inherits
+  // Everything else from it.
+  function replaceElectronRemoteClipboard(targetWindow: object, legacyMethods: object, modernMethods: object): SavedClipboardMethod[] {
+    const savedMethods: SavedClipboardMethod[] = [];
+    for (const holderWindow of new Set<object>([globalThis, targetWindow])) {
+      const electronModule = Reflect.get(holderWindow, 'electron') as ElectronModuleLike | undefined;
+      const remote = electronModule?.remote;
+      const remoteClipboard = remote?.clipboard;
+      if (!electronModule || !remote || !remoteClipboard) {
+        continue;
+      }
+      // Electron 44 dropped `readImage` with the rest of the synchronous methods.
+      const methods = 'readImage' in remoteClipboard ? legacyMethods : modernMethods;
+      savedMethods.push(
+        ...(replaceMethods(electronModule, {
+          // A copy, because Obsidian puts its own `writeImage` on the clipboard on Electron 44 and later.
+          remote: Object.create(remote, { clipboard: { configurable: true, enumerable: true, value: { ...methods } } })
+        }) ?? [])
+      );
+    }
+    return savedMethods;
   }
 
   async function readClipboardItemType(item: ClipboardItem, type: string): Promise<null | string> {
