@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 19.0.1
+
+This release has 5 fixes and 5 documentation changes. 13 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### Fixed
+
+- **desktop:** wait for the first drawn frame before an owned instance is ready
+- **capture:** keep a plugin's console patch visible under the state recorder
+- **desktop:** refuse a covered or off-screen clickElement target
+- **android:** draw the same Gboard keys in every device frame
+- **desktop:** keep a hidden owned window off-screen on a loaded host
+
+### Documentation
+
+- record the Intel fallback for the macOS port-owner check
+- note that the global lint rule cannot see probe source strings
+- **changelog:** link issue references
+- note that an unacquired macOS runner reds the weekly runtime collection
+- **readme:** link the test fixtures guide
+
 ## 19.0.0
 
 This release has 1 breaking change, 2 new features, 1 fix and 1 documentation change. 7 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
