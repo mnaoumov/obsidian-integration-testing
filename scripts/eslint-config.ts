@@ -614,7 +614,7 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
          */
         'typescript-dev-toolkit/prefer-dedent': 'off',
         'typescript-dev-toolkit/prefer-logical-operator-over-ternary': 'error',
-        'typescript-dev-toolkit/prefer-noop-async': 'error',
+        'typescript-dev-toolkit/prefer-noop-async': ['error', { ignoreInsideCallsTo: ['evalInObsidian', 'pollInObsidian'] }],
         'typescript-dev-toolkit/prefer-spread': 'error',
         'typescript-dev-toolkit/readonly-interface-members': 'error',
         'typescript-dev-toolkit/require-method-template': 'error'

@@ -107,7 +107,7 @@ A tab that legitimately draws no `.setting-item-name` rows (Hotkeys, for instanc
 `useInMemoryClipboard` replaces the window's clipboard with one held in memory until you restore it:
 
 - `navigator.clipboard`'s `writeText`, `readText`, `write` and `read` (text and HTML items).
-- Electron's `clipboard` module (`readText`, `writeText`, `readHTML`, `writeHTML`, `write`, `clear`), when the window has `require`. That module is shared by every window, so it is replaced for all of them.
+- Electron's `clipboard` module (`readText`, `writeText`, `readHTML`, `writeHTML`, `write`, `clear`), when the window has `require` and the shell still gives a renderer that module (Electron 45, in the Obsidian 1.16.2 installer, does not). That module is shared by every window, so it is replaced for all of them.
 
 It returns the clipboard: `text` and `html` are what it holds now, `writtenTexts` lists every text written, oldest first, and `restore()` puts the original methods back. Seed it with `text` or `html`, and pass `window` for a popout.
 

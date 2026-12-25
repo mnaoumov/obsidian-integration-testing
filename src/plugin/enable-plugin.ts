@@ -125,7 +125,7 @@ export async function enablePluginWithErrorCapture({ app, pluginId }: CommonArgu
   let errorMessage: string | undefined;
   // eslint-disable-next-line @typescript-eslint/unbound-method -- Intentional monkey-patch; restored in finally.
   const origLoadPlugin = app.plugins.loadPlugin;
-  app.plugins.loadPlugin = async function loadPlugin(id: string, isUserEnabled?: boolean): Promise<Plugin> {
+  app.plugins.loadPlugin = async function loadPlugin(id: string, isUserEnabled?: boolean): Promise<null | Plugin | undefined> {
     try {
       const result = await origLoadPlugin.call(this, id, isUserEnabled);
       errorMessage = undefined;

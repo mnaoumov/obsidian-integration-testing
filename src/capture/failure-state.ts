@@ -142,8 +142,8 @@ export async function readFailureState(params: ReadFailureStateParams): Promise<
             // passwords are copied into attributes, scripts, styles and SVG contents are dropped, and every tag
             // starts a line, so the file stays small and searchable.
             const body = document.body.cloneNode(true);
-            if (!body.instanceOf(HTMLElement)) {
-              throw new Error('The body did not clone as an element.');
+            if (!(body instanceof HTMLElement)) {
+              throw new TypeError('The body did not clone as an element.');
             }
             const fieldSelector = 'input:not([type="password"]), textarea';
             const liveFields = [...document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(fieldSelector)];
@@ -372,7 +372,7 @@ async function installRecorder(transport: ObsidianTransport, vaultPath: string):
       new MutationObserver((mutations) => {
         for (const mutation of mutations) {
           for (const node of mutation.addedNodes) {
-            if (!node.instanceOf(Element)) {
+            if (!(node instanceof Element)) {
               continue;
             }
             if (node.classList.contains('notice') && node.parentElement?.classList.contains('notice-container')) {

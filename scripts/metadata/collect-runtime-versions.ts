@@ -56,7 +56,7 @@ import {
 exitIfScriptDisabled();
 
 // The built library reads its version table from the `OBSIDIAN_METADATA` global.
-// Esbuild's `define` inlines it at build time; under jiti that global is absent,
+// Esbuild's `define` inlines it at build time; under plain Node that global is absent,
 // so the transitively-imported reader throws at load. Publish it first — the same
 // shim `scripts/test-setups/metadata-global-setup.ts` gives the test runners.
 defineObsidianMetadataGlobal();
@@ -86,8 +86,8 @@ const JSON_INDENT = 2;
  */
 async function collectRuntimeVersions(version: string, shouldDisableSandbox: boolean): Promise<ObsidianRuntimeVersions> {
   // Dynamic import so the OBSIDIAN_METADATA shim (top of file) is applied before
-  // Obsidian's module chain — which reads the version table — loads under jiti.
-  // eslint-disable-next-line no-restricted-syntax -- Must inject OBSIDIAN_METADATA before this chain loads under jiti.
+  // Obsidian's module chain — which reads the version table — loads.
+  // eslint-disable-next-line no-restricted-syntax -- Must inject OBSIDIAN_METADATA before this chain loads.
   const { connectToCdp } = await import('../../src/desktop/connect-to-cdp.ts');
   await using connection = await connectToCdp({
     isObsidianAppVisible: false,

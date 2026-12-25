@@ -118,7 +118,7 @@ export async function hideCaret(options: HideCaretOptions = {}): Promise<HiddenC
         activeEl = activeEl.shadowRoot.activeElement;
       }
 
-      if (!activeEl?.instanceOf(HTMLElement) || activeEl === document.body) {
+      if (!(activeEl instanceof HTMLElement) || activeEl === document.body) {
         return false;
       }
 

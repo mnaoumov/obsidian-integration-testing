@@ -292,7 +292,7 @@ async function checkIsPixelStepApplied(target: TransportTarget, step: PixelStep)
       const holder = globalThis as unknown as LayoutCheckHolder;
       if (currentStep === 'begin') {
         const el = document.activeElement;
-        if (!el?.instanceOf(HTMLElement)) {
+        if (!(el instanceof HTMLElement)) {
           return false;
         }
         const sheet = new CSSStyleSheet();
@@ -540,7 +540,7 @@ async function readFocusStop(target: TransportTarget, input: FocusStopInput): Pr
 
       const root = document.querySelector(rootSelector);
       const el = document.activeElement;
-      if (!root || !el?.instanceOf(HTMLElement) || el === document.body) {
+      if (!root || !(el instanceof HTMLElement) || el === document.body) {
         return null;
       }
 
@@ -610,7 +610,7 @@ async function readFocusStop(target: TransportTarget, input: FocusStopInput): Pr
           return hasOutlineRing || hasShadowRing;
         });
 
-        const isVendorRing = el.instanceOf(HTMLInputElement) && (el.type === 'range' || el.type === 'color');
+        const isVendorRing = el instanceof HTMLInputElement && (el.type === 'range' || el.type === 'color');
         const box = el.getBoundingClientRect();
         const own = focused[0];
         const ownOutline = own?.outline.replace(/ offset .*$/, '') ?? '';
@@ -718,7 +718,7 @@ async function startFocusWalk(target: TransportTarget, input: FocusWalkStartInpu
       if (!root.contains(start)) {
         return 'outside-root';
       }
-      if (!start.instanceOf(HTMLElement)) {
+      if (!(start instanceof HTMLElement)) {
         return 'not-focused';
       }
 

@@ -130,7 +130,7 @@ describe('hideCaret integration', () => {
     await evalInObsidian({
       callback(): void {
         const activeEl = document.activeElement;
-        if (activeEl?.instanceOf(HTMLElement)) {
+        if (activeEl instanceof HTMLElement) {
           activeEl.blur();
         }
       },

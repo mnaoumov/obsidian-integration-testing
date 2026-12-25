@@ -384,8 +384,9 @@ export interface InMemoryClipboard extends Disposable {
 
   /**
    * Whether Electron's `clipboard` module was replaced too. It is `false` where
-   * the window has no `require` (mobile), or where the module's methods could
-   * not be overwritten.
+   * the window has no `require` (mobile), where the shell gives a renderer no
+   * `clipboard` module (Electron 45, Obsidian 1.16.2), or where the module's
+   * methods could not be overwritten.
    */
   readonly isElectronClipboardReplaced: boolean;
 

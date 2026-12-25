@@ -129,7 +129,7 @@ export async function freezePageForCapture(options: FreezePageForCaptureOptions 
       while (activeEl?.shadowRoot?.activeElement) {
         activeEl = activeEl.shadowRoot.activeElement;
       }
-      const caretEl = activeEl?.instanceOf(HTMLElement) && activeEl !== document.body ? activeEl : null;
+      const caretEl = activeEl instanceof HTMLElement && activeEl !== document.body ? activeEl : null;
       const previousCaretColor = caretEl?.style.caretColor ?? '';
       caretEl?.setCssStyles({ caretColor: 'transparent' });
 
