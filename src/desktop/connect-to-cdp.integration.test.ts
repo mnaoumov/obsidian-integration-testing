@@ -7,6 +7,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
 import {
   describe,
   expect,
@@ -57,6 +58,17 @@ interface RegisteredVault {
  */
 interface WindowState {
   /**
+  `document.hasFocus()`, which decides whether the page gets `focus` events.
+  */
+  readonly hasPageFocus: boolean;
+
+  /**
+  Whether the window is still the active one and may take the OS focus. One that has already lost the focus, for
+  example to another test instance launched beside it, is left focusable.
+  */
+  readonly isFocusHeld: boolean;
+
+  /**
   Whether the window's left edge sits at/beyond the screen's right edge.
   */
   readonly isOffscreen: boolean;
@@ -86,7 +98,12 @@ async function sampleWindowState(): Promise<string> {
   requestAnimationFrame(tick);
   // Runs serialized inside Obsidian, so `sleep` is the Obsidian runtime global.
   await sleep(SAMPLE_DELAY_IN_MILLISECONDS);
+  const ownWindow = globalThis.electron.remote.getCurrentWindow();
+  // The typings declare `isFocusable()` as returning nothing; it returns a boolean.
+  const isFocusable = (ownWindow.isFocusable as () => boolean)();
   return JSON.stringify({
+    hasPageFocus: document.hasFocus(),
+    isFocusHeld: ownWindow.isFocused() && isFocusable,
     isOffscreen: window.screenX >= window.screen.width,
     rafFired: rafCount > RAF_ALIVE_THRESHOLD,
     visibility: document.visibilityState
@@ -175,6 +192,28 @@ describe('connect-to-cdp integration', () => {
       expect(state.isOffscreen).toBe(true);
       expect(state.visibility).toBe('visible');
       expect(state.rafFired).toBe(true);
+    } finally {
+      await connection.dispose();
+    }
+  }, LAUNCH_TIMEOUT_IN_MILLISECONDS);
+
+  it.runIf(process.platform === 'win32')('gives the OS focus back from a hidden window, whose page still behaves as focused', async () => {
+    const connection = await connectToCdp({ isObsidianAppVisible: false });
+    try {
+      const state = JSON.parse(await connection.invoke(WINDOW_STATE_EXPR)) as WindowState;
+      expect(state.isFocusHeld).toBe(false);
+      expect(state.hasPageFocus).toBe(true);
+
+      // A reload is where a page of a window without the OS focus used to lose its own focus for good.
+      const timeOriginBefore = await connection.invoke('String(performance.timeOrigin)');
+      await connection.invoke('(window.setTimeout(function () { window.location.reload(); }, 50), "reloading")');
+      await vi.waitFor(async () => {
+        expect(await connection.invoke('String(performance.timeOrigin)')).not.toBe(timeOriginBefore);
+        expect(await connection.invoke('String(app.workspace.layoutReady)')).toBe('true');
+      }, { interval: 500, timeout: 30_000 });
+      const reloadedState = JSON.parse(await connection.invoke(WINDOW_STATE_EXPR)) as WindowState;
+      expect(reloadedState.isFocusHeld).toBe(false);
+      expect(reloadedState.hasPageFocus).toBe(true);
     } finally {
       await connection.dispose();
     }

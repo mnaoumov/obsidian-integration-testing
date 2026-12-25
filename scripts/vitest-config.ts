@@ -123,6 +123,7 @@ const DEFINE = {
 };
 const METADATA_SETUP_FILE = './scripts/test-setups/metadata-global-setup.ts';
 const FIXTURE_CLEANUP_SETUP_FILE = './scripts/test-setups/fixture-cleanup-setup.ts';
+const HIDDEN_DESKTOP_TRANSPORT_SETUP_FILE = './scripts/test-setups/hidden-desktop-transport-setup.ts';
 
 // The integration projects' global-setup modules (owned-attach / bare-attach) run in
 // the Vitest main process, where the per-project `define` (unit-tests only) and the
@@ -188,7 +189,7 @@ export const config = defineConfig({
           ],
           include: [INTEGRATION_TEST_FILES],
           name: VitestProject.IntegrationTests,
-          setupFiles: [METADATA_SETUP_FILE, FIXTURE_CLEANUP_SETUP_FILE]
+          setupFiles: [METADATA_SETUP_FILE, HIDDEN_DESKTOP_TRANSPORT_SETUP_FILE, FIXTURE_CLEANUP_SETUP_FILE]
         }
       },
       {
@@ -317,7 +318,7 @@ export const config = defineConfig({
           include: [DESKTOP_TRUSTED_INPUT_TEST_FILE, IME_COMPOSITION_TEST_FILE],
           maxWorkers: 1,
           name: VitestProject.DesktopTrustedInputIntegrationTests,
-          setupFiles: [METADATA_SETUP_FILE]
+          setupFiles: [METADATA_SETUP_FILE, HIDDEN_DESKTOP_TRANSPORT_SETUP_FILE]
         }
       }
     ]
