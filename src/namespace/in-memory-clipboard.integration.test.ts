@@ -29,10 +29,11 @@ interface ElectronClipboardLike {
 }
 
 /**
- * The part of `require('electron')` the tests read.
+ * The part of `require('electron')` the tests read. Newer shells (Electron 45) give a renderer no
+ * `clipboard` module.
  */
 interface ElectronLike {
-  readonly clipboard: ElectronClipboardLike;
+  readonly clipboard?: ElectronClipboardLike;
 }
 
 /**
@@ -44,6 +45,15 @@ interface WindowWithRequire {
 
 describe('useInMemoryClipboard', () => {
   const vault = new TemporaryVault();
+
+  async function checkHasElectronClipboard(): Promise<boolean> {
+    return await evalInObsidian({
+      callback(): boolean {
+        return 'clipboard' in ((globalThis as WindowWithRequire).require('electron') as ElectronLike);
+      },
+      vaultPath: vault.path
+    });
+  }
 
   beforeAll(async () => {
     await vault.register();
@@ -124,12 +134,15 @@ describe('useInMemoryClipboard', () => {
     });
   });
 
-  it('should replace Electron\'s clipboard module and share its state with navigator.clipboard', async () => {
+  it('should replace Electron\'s clipboard module where the shell has one, and share its state with navigator.clipboard', async () => {
     const result = await evalInObsidian({
       async callback({ lib: { useInMemoryClipboard } }) {
         const electron = (globalThis as WindowWithRequire).require('electron') as ElectronLike;
         const electronClipboard = electron.clipboard;
         const clipboard = useInMemoryClipboard({ html: '<i>seed</i>' });
+        if (!electronClipboard) {
+          return { isElectronClipboardReplaced: clipboard.isElectronClipboardReplaced };
+        }
         const seededHtml = electronClipboard.readHTML();
         electronClipboard.writeText('from electron');
         const readByNavigator = await navigator.clipboard.readText();
@@ -144,6 +157,11 @@ describe('useInMemoryClipboard', () => {
       },
       vaultPath: vault.path
     });
+
+    if (!await checkHasElectronClipboard()) {
+      expect(result).toEqual({ isElectronClipboardReplaced: false });
+      return;
+    }
 
     expect(result).toEqual({
       isElectronClipboardReplaced: true,
@@ -190,7 +208,7 @@ describe('useInMemoryClipboard', () => {
     const result = await evalInObsidian({
       callback({ lib: { getInMemoryClipboard, useInMemoryClipboard } }) {
         const electron = (globalThis as WindowWithRequire).require('electron') as ElectronLike;
-        const originalElectronWriteText = electron.clipboard.writeText;
+        const originalElectronWriteText = electron.clipboard?.writeText;
         const navigatorClipboard = navigator.clipboard;
         // Obsidian puts its own `writeText` on the instance, so restore must put that one back, not delete it.
         const originalOwnWriteText: unknown = Object.getOwnPropertyDescriptor(navigatorClipboard, 'writeText')?.value;
@@ -204,7 +222,7 @@ describe('useInMemoryClipboard', () => {
         first.restore();
 
         return {
-          isElectronWriteTextOriginal: electron.clipboard.writeText === originalElectronWriteText,
+          isElectronWriteTextOriginal: electron.clipboard?.writeText === originalElectronWriteText,
           isNavigatorWriteTextOriginal: Object.getOwnPropertyDescriptor(navigatorClipboard, 'writeText')?.value === originalOwnWriteText,
           isSecondInstalled
         };
