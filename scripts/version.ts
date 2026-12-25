@@ -82,17 +82,19 @@ The other one. See LINT_MD_SCRIPT_NAME.
 */
 const SPELLCHECK_SCRIPT_NAME = 'spellcheck';
 
-enum VersionUpdateType {
-  Invalid = 'invalid',
-  Major = 'major',
-  Manual = 'manual',
-  Minor = 'minor',
-  Patch = 'patch',
-  PreMajor = 'premajor',
-  PreMinor = 'preminor',
-  PrePatch = 'prepatch',
-  PreRelease = 'prerelease'
-}
+const VersionUpdateType = {
+  Invalid: 'invalid',
+  Major: 'major',
+  Manual: 'manual',
+  Minor: 'minor',
+  Patch: 'patch',
+  PreMajor: 'premajor',
+  PreMinor: 'preminor',
+  PrePatch: 'prepatch',
+  PreRelease: 'prerelease'
+} as const;
+
+type VersionUpdateType = (typeof VersionUpdateType)[keyof typeof VersionUpdateType];
 
 /**
  * The update types that name a semver release type, as opposed to a manual version or an invalid argument.

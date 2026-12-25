@@ -131,7 +131,7 @@ async function countShownVaultNameElements(): Promise<number> {
     callback({ app }): number {
       const vaultName = app.vault.getName();
       return [...document.querySelectorAll('*')]
-        .filter((el): el is HTMLElement => el.instanceOf(HTMLElement) && el.childElementCount === 0 && el.textContent === vaultName)
+        .filter((el): el is HTMLElement => el instanceof HTMLElement && el.childElementCount === 0 && el.textContent === vaultName)
         .filter((el) => el.isShown())
         .length;
     },
@@ -150,7 +150,7 @@ async function rewriteHiddenVaultName(): Promise<number> {
     callback({ app, rewrittenVaultName }): number {
       const vaultName = app.vault.getName();
       const vaultNameEls = [...document.querySelectorAll('*')]
-        .filter((el): el is HTMLElement => el.instanceOf(HTMLElement) && el.childElementCount === 0 && el.textContent === vaultName);
+        .filter((el): el is HTMLElement => el instanceof HTMLElement && el.childElementCount === 0 && el.textContent === vaultName);
 
       for (const vaultNameEl of vaultNameEls) {
         vaultNameEl.textContent = rewrittenVaultName;
@@ -183,7 +183,7 @@ async function showVaultName(): Promise<void> {
     callback({ app }): void {
       const vaultName = app.vault.getName();
       const vaultNameEls = [...document.querySelectorAll('*')]
-        .filter((el): el is HTMLElement => el.instanceOf(HTMLElement) && el.childElementCount === 0 && el.textContent === vaultName);
+        .filter((el): el is HTMLElement => el instanceof HTMLElement && el.childElementCount === 0 && el.textContent === vaultName);
 
       for (const vaultNameEl of vaultNameEls) {
         vaultNameEl.show();

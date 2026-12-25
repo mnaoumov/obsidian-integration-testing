@@ -116,6 +116,8 @@ export class WebViewCdpConnection {
     return this.webSocket.readyState === WebSocket.OPEN;
   }
 
+  private readonly deviceId: string;
+
   private readonly eventHandlers = new Map<string, CdpEventHandler>();
 
   private messageId = 0;
@@ -125,6 +127,10 @@ export class WebViewCdpConnection {
    * sent with. Emptied by whichever of the reply and the timeout comes first.
    */
   private readonly pendingCommands = new Map<number, PendingCommand>();
+
+  private readonly port: number;
+
+  private readonly webSocket: WebSocket;
 
   /**
    * Wraps an already-open debugger socket, plus what is needed to tear its port forward down.
@@ -145,7 +151,10 @@ export class WebViewCdpConnection {
    * @param deviceId - The adb device id, needed to drop the port forward on dispose.
    * @param port - The forwarded local port.
    */
-  public constructor(private readonly webSocket: WebSocket, private readonly deviceId: string, private readonly port: number) {
+  public constructor(webSocket: WebSocket, deviceId: string, port: number) {
+    this.webSocket = webSocket;
+    this.deviceId = deviceId;
+    this.port = port;
     this.webSocket.addEventListener('message', ($event: MessageEvent) => {
       let message: CdpMessage;
       try {

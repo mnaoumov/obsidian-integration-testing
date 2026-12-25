@@ -81,7 +81,7 @@ export async function hideVaultName(options: HideVaultNameOptions = {}): Promise
     callback({ app }): number {
       const vaultName = app.vault.getName();
       const vaultNameEls = [...document.querySelectorAll('*')]
-        .filter((el): el is HTMLElement => el.instanceOf(HTMLElement) && el.childElementCount === 0 && el.textContent === vaultName);
+        .filter((el): el is HTMLElement => el instanceof HTMLElement && el.childElementCount === 0 && el.textContent === vaultName);
 
       for (const vaultNameEl of vaultNameEls) {
         vaultNameEl.hide();

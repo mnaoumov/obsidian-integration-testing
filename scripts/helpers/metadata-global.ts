@@ -13,7 +13,7 @@
  *   runtime file read). Those callers want {@link readMetadataJsonText}.
  * - **A real global** — runtimes with no `define` (the Vitest main process, the
  *   Vitest integration workers and the Jest workers via
- *   `scripts/test-setups/metadata-global-setup.ts`, and the jiti-run
+ *   `scripts/test-setups/metadata-global-setup.ts`, and the Node-run
  *   `collect-runtime-versions.ts`) publish the parsed table on `globalThis` with
  *   {@link defineObsidianMetadataGlobal}.
  *

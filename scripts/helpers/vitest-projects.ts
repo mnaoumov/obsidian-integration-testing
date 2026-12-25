@@ -19,63 +19,68 @@
 /**
  * Every Vitest project this repo defines, by the name `vitest --project` takes.
  */
-export enum VitestProject {
+export const VitestProject = {
   /**
    * The Android suites, which need a real emulator through Appium.
    */
-  AndroidIntegrationTests = 'integration-tests:android',
+  AndroidIntegrationTests: 'integration-tests:android',
 
   /**
    * The plugin-less counterpart of {@link VitestProject.OwnedAttachIntegrationTests}.
    */
-  BareAttachIntegrationTests = 'integration-tests:bare-attach',
+  BareAttachIntegrationTests: 'integration-tests:bare-attach',
 
   /**
    * The only project that runs under a `configDirectory` override.
    */
-  ConfigDirectoryOverrideIntegrationTests = 'integration-tests:config-directory-override',
+  ConfigDirectoryOverrideIntegrationTests: 'integration-tests:config-directory-override',
 
   /**
    * The desktop trusted-input suite, which runs serially because it drives the window's global pointer and
    * focus.
    */
-  DesktopTrustedInputIntegrationTests = 'integration-tests:desktop-trusted-input',
+  DesktopTrustedInputIntegrationTests: 'integration-tests:desktop-trusted-input',
 
   /**
    * The `enableCommunityPlugins` end-to-end suite, whose global setup seeds a demo vault with two plugins.
    */
-  EnableCommunityPluginsIntegrationTests = 'integration-tests:enable-community-plugins',
+  EnableCommunityPluginsIntegrationTests: 'integration-tests:enable-community-plugins',
 
   /**
    * The failed-setup regression suite, whose global setup is wired to fail.
    */
-  FailedSetupIntegrationTests = 'integration-tests:failed-setup',
+  FailedSetupIntegrationTests: 'integration-tests:failed-setup',
 
   /**
    * The instance-death regression suite, which destroys the instance its project owns.
    */
-  InstanceDeathIntegrationTests = 'integration-tests:instance-death',
+  InstanceDeathIntegrationTests: 'integration-tests:instance-death',
 
   /**
    * The default desktop integration suites, each registering its vault in-worker.
    */
-  IntegrationTests = 'integration-tests',
+  IntegrationTests: 'integration-tests',
 
   /**
    * The worker-attach regression suite, whose global setup owns the instance.
    */
-  OwnedAttachIntegrationTests = 'integration-tests:owned-attach',
+  OwnedAttachIntegrationTests: 'integration-tests:owned-attach',
 
   /**
    * Everything under `scripts/` plus the docs site.
    */
-  ScriptsUnitTests = 'unit-tests:scripts',
+  ScriptsUnitTests: 'unit-tests:scripts',
 
   /**
    * The `src/**` unit suites — the one project the release gate's coverage run covers.
    */
-  UnitTests = 'unit-tests'
-}
+  UnitTests: 'unit-tests'
+} as const;
+
+/**
+ * One of the values of the `VitestProject` object.
+ */
+export type VitestProject = (typeof VitestProject)[keyof typeof VitestProject];
 
 /**
  * The projects `npm run test:coverage` runs.
