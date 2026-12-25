@@ -188,6 +188,21 @@ describe('selectWebViewPageTarget', () => {
     expect(target.webSocketDebuggerUrl).toBe('ws://other');
   });
 
+  it('should skip the sidebar pages Obsidian 1.16.2 lists before its own', () => {
+    const target = selectWebViewPageTarget([
+      { type: 'page', url: 'about:blank#sidebar-right:1a2b', webSocketDebuggerUrl: 'ws://right' },
+      { type: 'page', url: 'about:blank#sidebar-left:1a2b', webSocketDebuggerUrl: 'ws://left' },
+      { type: 'page', url: 'http://localhost/', webSocketDebuggerUrl: 'ws://main' }
+    ]);
+
+    expect(target.webSocketDebuggerUrl).toBe('ws://main');
+  });
+
+  it('should throw rather than attach to a sidebar page', () => {
+    expect(() => selectWebViewPageTarget([{ type: 'page', url: 'about:blank#sidebar-left:1a2b', webSocketDebuggerUrl: 'ws://left' }]))
+      .toThrow('sidebar pages aside');
+  });
+
   it('should throw when nothing is attachable', () => {
     expect(() => selectWebViewPageTarget([{ title: 'already attached', type: 'page' }]))
       .toThrow('listed no target with a WebSocket endpoint');
