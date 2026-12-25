@@ -377,6 +377,12 @@ export interface HoverElementParams {
  */
 export interface InMemoryClipboard extends Disposable {
   /**
+   * The path of the file the clipboard holds: the seed, until anything is
+   * written, and `null` after that or without a seed.
+   */
+  readonly filePath: null | string;
+
+  /**
    * The HTML the clipboard holds now: the seed, or the last HTML written.
    * Writing plain text alone clears it, as a real clipboard does.
    */
@@ -389,6 +395,19 @@ export interface InMemoryClipboard extends Disposable {
    * methods could not be overwritten.
    */
   readonly isElectronClipboardReplaced: boolean;
+
+  /**
+   * Whether `electron.remote.clipboard`, the main process's clipboard, was
+   * replaced too. Obsidian pastes images and files through it, and copies
+   * images through it on Electron 40 and later. It is `false` on mobile.
+   */
+  readonly isElectronRemoteClipboardReplaced: boolean;
+
+  /**
+   * The bytes of the PNG image the clipboard holds now: the seed, or the last
+   * image written, and `null` when it holds none.
+   */
+  readonly pngImage: null | Uint8Array;
 
   /**
    * Puts the window's own clipboard back. Calling it again does nothing.
@@ -860,12 +879,17 @@ export interface Lib {
    * where the window has `require`. The Electron module is shared by every
    * window of the renderer, so it is replaced for all of them.
    *
+   * It also replaces `electron.remote.clipboard`, which Obsidian reads to paste
+   * an image or a file, in the window and in the main window, where Obsidian's
+   * code runs. Code that kept a reference to `electron.remote`, or that calls
+   * `require('@electron/remote')`, still reaches the system clipboard.
+   *
    * The clipboard stays installed across evaluations. Read it back from a
    * later one with {@link Lib.getInMemoryClipboard}, and restore it in a
    * `finally` or an `afterEach`: a clipboard left installed answers every
    * later test. Installing a second one in the same window restores the first.
    *
-   * @param options - The seed text and HTML, and the window.
+   * @param options - The seed text, HTML, image and file, and the window.
    * @returns The installed clipboard.
    */
   readonly useInMemoryClipboard: (this: void, options?: UseInMemoryClipboardOptions) => InMemoryClipboard;
@@ -1129,11 +1153,27 @@ export interface UnhoverElementParams {
  */
 export interface UseInMemoryClipboardOptions {
   /**
+   * The absolute path of the file the clipboard holds when it is installed, as
+   * after copying a file in the system's file manager. Only Electron's clipboard
+   * hands it out, so it has no effect on mobile.
+   *
+   * @default no file
+   */
+  readonly filePath?: string;
+
+  /**
    * The HTML the clipboard holds when it is installed.
    *
    * @default `''`
    */
   readonly html?: string;
+
+  /**
+   * The bytes of the PNG image the clipboard holds when it is installed.
+   *
+   * @default no image
+   */
+  readonly pngImage?: Uint8Array;
 
   /**
    * The text the clipboard holds when it is installed.
