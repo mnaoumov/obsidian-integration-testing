@@ -23,6 +23,7 @@ import type { CdpInputCommand } from './mobile-input.ts';
 import { pickFreePort } from '../desktop/owned-instance/obsidian-instance.ts';
 import { log } from '../log.ts';
 import { exec } from '../process/exec.ts';
+import { checkIsSidebarTargetUrl } from './webview-main-window.ts';
 
 const ADB_TIMEOUT_IN_MILLISECONDS = 15_000;
 // `adb forward --list` prints three columns: `<deviceId> tcp:<port> localabstract:<socketName>`.
@@ -442,15 +443,18 @@ export function parseWebViewDevtoolsSocketName(procNetUnix: string, pid: string)
 /**
  * Picks the Obsidian page target out of the debugger's `/json` list.
  *
+ * Since Obsidian 1.16.2 the phone app's sidebars are page targets of their own, listed before the app's, and
+ * input sent to one of them never reaches the page the harness drives.
+ *
  * @param targets - The `/json` response.
  * @returns The page target to attach to.
  */
 export function selectWebViewPageTarget(targets: readonly CdpTarget[]): CdpTarget {
-  const target = targets.find((candidate) => candidate.type === 'page' && Boolean(candidate.webSocketDebuggerUrl))
-    ?? targets.find((candidate) => Boolean(candidate.webSocketDebuggerUrl));
+  const candidates = targets.filter((candidate) => Boolean(candidate.webSocketDebuggerUrl) && !checkIsSidebarTargetUrl(candidate.url));
+  const target = candidates.find((candidate) => candidate.type === 'page') ?? candidates[0];
 
   if (!target) {
-    throw new Error('The WebView debugger listed no target with a WebSocket endpoint.');
+    throw new Error('The WebView debugger listed no target with a WebSocket endpoint, sidebar pages aside.');
   }
 
   return target;

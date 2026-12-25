@@ -138,6 +138,7 @@ import {
 } from '../system-theme-readiness.ts';
 import { gzipTarForToybox } from '../tar-checksum.ts';
 import { connectToWebViewCdp } from '../webview-cdp.ts';
+import { selectMainWebViewWindow } from '../webview-main-window.ts';
 import {
   buildSessionTerminatedMessage,
   classifyWebViewProbeFailure
@@ -718,15 +719,7 @@ export class AppiumTransport implements ObsidianTransport {
    */
   public async preflightCheck(_vaultPath: string): Promise<void> {
     log('[appium-transport] Running preflight check...');
-    const state = await this.browser.queryAppState(this.appId);
-    log(`[appium-transport] App state: ${String(state)} (need ${String(APP_STATE_FOREGROUND)}=foreground)`);
-    if (state !== APP_STATE_FOREGROUND) {
-      log(`[appium-transport] Activating app ${this.appId}...`);
-      this.isInWebViewContext = false;
-      await this.browser.activateApp(this.appId);
-      await delay(APP_RESTART_DELAY_IN_MILLISECONDS);
-    }
-
+    await this.bringAppToForeground();
     await this.ensureWebViewContext();
     log('[appium-transport] Preflight check passed.');
   }
@@ -820,6 +813,7 @@ export class AppiumTransport implements ObsidianTransport {
     await this.waitForSystemThemeSettled();
 
     // Switch to WebView and configure localStorage.
+    await this.bringAppToForeground();
     await this.ensureWebViewContext();
 
     // The reload below discards the page, and with it the guard's record of what it re-wrote.
@@ -912,6 +906,26 @@ export class AppiumTransport implements ObsidianTransport {
   }
 
   /**
+   * Activates the app when it is not in the foreground.
+   *
+   * A new session does not guarantee it: with `noReset`, Appium skips the launch when the app's process
+   * exists, and a broadcast receiver alone can have started that process (an `adb install -r` does, through
+   * the home-screen widgets' package-replaced receiver). Such a process has no activity and so no WebView.
+   */
+  private async bringAppToForeground(): Promise<void> {
+    const state = await this.browser.queryAppState(this.appId);
+    log(`[appium-transport] App state: ${String(state)} (need ${String(APP_STATE_FOREGROUND)}=foreground)`);
+    if (state === APP_STATE_FOREGROUND) {
+      return;
+    }
+
+    log(`[appium-transport] Activating app ${this.appId}...`);
+    this.isInWebViewContext = false;
+    await this.browser.activateApp(this.appId);
+    await delay(APP_RESTART_DELAY_IN_MILLISECONDS);
+  }
+
+  /**
    * Closes the trusted-input channel, if one is open.
    */
   private async disposeInputChannel(): Promise<void> {
@@ -994,6 +1008,9 @@ export class AppiumTransport implements ObsidianTransport {
    * Polls until the context becomes available (the app may still be loading).
    * Uses the `WEBVIEW_md.obsidian` context specifically to avoid connecting
    * to Chrome or other WebViews on the device.
+   *
+   * The context alone does not name a page: since Obsidian 1.16.2 the phone app's sidebars are pages of
+   * their own in it, so {@link selectMainWebViewWindow} picks the app's one after every switch.
    */
   private async ensureWebViewContext(): Promise<void> {
     if (this.isWebViewWindowStale) {
@@ -1007,6 +1024,7 @@ export class AppiumTransport implements ObsidianTransport {
     }
 
     const deadline = Date.now() + this.webviewTimeoutInMilliseconds;
+    let lastSwitchError: unknown;
     log(`[appium-transport] Waiting for ${WEBVIEW_CONTEXT_PREFIX} context (timeout=${String(this.webviewTimeoutInMilliseconds)}ms)...`);
 
     while (Date.now() < deadline) {
@@ -1017,10 +1035,15 @@ export class AppiumTransport implements ObsidianTransport {
         log(`[appium-transport] Found WebView context: ${obsidianContext}`);
         try {
           await this.browser.switchContext(obsidianContext);
+          const { handle, windowCount } = await selectMainWebViewWindow(this.browser);
+          if (windowCount > 1) {
+            log(`[appium-transport] Selected Obsidian's main window ${handle} (of ${String(windowCount)}).`);
+          }
           this.isInWebViewContext = true;
           return;
         } catch (error: unknown) {
-          log(`[appium-transport] switchContext failed: ${String(error)}. Resetting to NATIVE_APP before retrying...`);
+          lastSwitchError = error;
+          log(`[appium-transport] Could not switch to Obsidian's page: ${String(error)}. Resetting to NATIVE_APP before retrying...`);
           try {
             await this.browser.switchContext('NATIVE_APP');
           } catch (resetError: unknown) {
@@ -1031,6 +1054,13 @@ export class AppiumTransport implements ObsidianTransport {
 
       log(`[appium-transport] WebView not ready, available contexts: ${JSON.stringify(contexts)}. Retrying...`);
       await delay(WEBVIEW_POLL_INTERVAL_IN_MILLISECONDS);
+    }
+
+    if (lastSwitchError !== undefined) {
+      throw new Error(
+        `Could not switch to Obsidian's page in the ${WEBVIEW_CONTEXT_PREFIX} context within ${String(this.webviewTimeoutInMilliseconds)}ms: ${errorToString(lastSwitchError)}`,
+        { cause: lastSwitchError }
+      );
     }
 
     throw new Error(`No ${WEBVIEW_CONTEXT_PREFIX} context found within ${String(this.webviewTimeoutInMilliseconds)}ms. Is the Obsidian app fully loaded?`);
@@ -1476,9 +1506,10 @@ export class AppiumTransport implements ObsidianTransport {
    *
    * Switching to `WEBVIEW_md.obsidian` again is not enough, and the retained logs show why: Appium treats a
    * switch to the current context as a no-op, so the switch "succeeds" while ChromeDriver keeps the dead
-   * handle and every later command answers `no such window`. So this first moves ChromeDriver to a live
-   * window handle; when there is none to move to, it leaves to `NATIVE_APP` and switches back, which makes
-   * Appium re-select the WebView rather than short-circuit.
+   * handle and every later command answers `no such window`. So this first moves ChromeDriver to the live
+   * window that shows Obsidian ({@link selectMainWebViewWindow}); when there is none to move to, it leaves to
+   * `NATIVE_APP` and switches back, which makes Appium re-select the WebView rather than
+   * short-circuit.
    *
    * Best-effort and never throws: the caller's next probe is what says whether it worked.
    */
@@ -1493,15 +1524,10 @@ export class AppiumTransport implements ObsidianTransport {
     await this.disposeInputChannel();
 
     try {
-      const handles = await this.browser.getWindowHandles();
-      const handle = handles.at(-1);
-      if (handle) {
-        await this.browser.switchToWindow(handle);
-        this.isInWebViewContext = true;
-        log(`[appium-transport] WebView window recovery: switched ChromeDriver to window ${handle} (of ${String(handles.length)}).`);
-        return;
-      }
-      log('[appium-transport] WebView window recovery: ChromeDriver lists no window; re-selecting the context.');
+      const { handle, windowCount } = await selectMainWebViewWindow(this.browser);
+      this.isInWebViewContext = true;
+      log(`[appium-transport] WebView window recovery: switched ChromeDriver to window ${handle} (of ${String(windowCount)}).`);
+      return;
     } catch (error: unknown) {
       log(`[appium-transport] WebView window recovery: could not switch window (${errorToString(error)}); re-selecting the context.`);
     }

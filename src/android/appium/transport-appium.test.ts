@@ -25,6 +25,7 @@ import {
 import { probeAppReadyAfterWindowRecovery } from '../app-ready-after-window-recovery.ts';
 import { snapshotMobileVaultPicker } from '../mobile-vault-picker-snapshot.ts';
 import { probeMobileVaultStartup } from '../mobile-vault-startup.ts';
+import { checkHasLocalStorage } from '../webview-main-window.ts';
 import { AppiumTransport } from './transport-appium.ts';
 
 const mockExec = vi.hoisted(() => vi.fn<(command: string | string[], options?: Record<string, unknown>) => Promise<string>>().mockResolvedValue(''));
@@ -133,7 +134,7 @@ function createMockBrowser(): MockBrowser {
     execute: vi.fn().mockResolvedValue(null),
     getAppiumContext: vi.fn().mockResolvedValue('WEBVIEW_md.obsidian'),
     getContexts: vi.fn().mockResolvedValue(['WEBVIEW_md.obsidian']),
-    getWindowHandles: vi.fn().mockResolvedValue(['CDwindow-old', 'CDwindow-new']),
+    getWindowHandles: vi.fn().mockResolvedValue(['CDwindow-new']),
     pushFile: vi.fn().mockResolvedValue(undefined),
     queryAppState: vi.fn().mockResolvedValue(4),
     switchContext: vi.fn().mockResolvedValue(undefined),
@@ -814,6 +815,16 @@ describe('AppiumTransport startup budgets', () => {
     );
   });
 
+  it('brings the app to the foreground when only its process is running', async () => {
+    mockBrowser.queryAppState.mockResolvedValue(3);
+    mockBrowser.execute.mockResolvedValue(STARTED_PROBE);
+
+    const transport = new AppiumTransport({ browser: strictProxy<Browser>(mockBrowser), deviceId: 'emulator-5554', platform: 'android' });
+    await transport.registerVault('/tmp/my-vault');
+
+    expect(mockBrowser.activateApp).toHaveBeenCalledBefore(mockBrowser.switchContext);
+  });
+
   // C468: every probe after the session ended answered "A session is either terminated or not started",
   // And the poll spent the whole 180s app-start budget on it before reporting "no-webview".
   it('fails at once, naming the session, when the session has ended', async () => {
@@ -847,7 +858,8 @@ describe('AppiumTransport startup budgets', () => {
   });
 
   it('re-selects the context through NATIVE_APP when ChromeDriver lists no window', async () => {
-    mockBrowser.getWindowHandles.mockResolvedValue([]);
+    // One for the context switch the registration makes, then none for the recovery.
+    mockBrowser.getWindowHandles.mockResolvedValueOnce(['CDwindow-old']).mockResolvedValueOnce([]);
     mockBrowser.execute
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce(undefined)
@@ -947,7 +959,35 @@ describe('AppiumTransport.evaluate', () => {
     expect(countEvalCalls()).toBe(2);
 
     await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).resolves.toBe('"ok"');
-    expect(mockBrowser.switchToWindow).toHaveBeenCalledTimes(2);
+    // The context switch before the first eval, then one recovery per failed eval.
+    expect(mockBrowser.switchToWindow).toHaveBeenCalledTimes(3);
+  });
+
+  it('runs an eval in Obsidian\'s own window, not in a sidebar page', async () => {
+    let currentHandle = '';
+    mockBrowser.getWindowHandles.mockResolvedValue(['main', 'sidebar-left', 'sidebar-right']);
+    mockBrowser.switchToWindow.mockImplementation((handle: string): unknown => {
+      currentHandle = handle;
+      return noopAsync();
+    });
+    mockBrowser.execute.mockImplementation((script: unknown): unknown => Promise.resolve(script === checkHasLocalStorage ? currentHandle === 'main' : `"${currentHandle}"`));
+
+    await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).resolves.toBe('"main"');
+  });
+
+  it('names the windows it refused when none of them is Obsidian\'s', async () => {
+    transport = new AppiumTransport({
+      browser: strictProxy<Browser>(mockBrowser),
+      deviceId: 'emulator-5554',
+      platform: 'android',
+      webviewTimeoutInMilliseconds: 100
+    });
+    mockBrowser.getWindowHandles.mockResolvedValue(['sidebar-left', 'sidebar-right']);
+    mockBrowser.execute.mockResolvedValue(false);
+
+    await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).rejects.toThrow(
+      /Could not switch to Obsidian's page in the WEBVIEW_md\.obsidian context within 100ms: [\s\S]*sidebar-left: no localStorage/
+    );
   });
 
   it('waits for Obsidian\'s app in the recovered window before retrying the eval', async () => {
@@ -1001,6 +1041,7 @@ describe('AppiumTransport.evaluate', () => {
 
     await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).rejects.toThrow('boom');
     expect(mockBrowser.execute).toHaveBeenCalledTimes(1);
-    expect(mockBrowser.switchToWindow).not.toHaveBeenCalled();
+    // The context switch only: no recovery.
+    expect(mockBrowser.switchToWindow).toHaveBeenCalledTimes(1);
   });
 });
