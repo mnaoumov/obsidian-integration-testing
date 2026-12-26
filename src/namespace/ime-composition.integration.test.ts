@@ -32,8 +32,8 @@ interface ComposeInput extends Record<string, unknown> {
  * What a compose run reports back.
  */
 interface ComposeResult {
-  readonly commitCount: number;
   readonly events: string[];
+  readonly isMobile: boolean;
   readonly value: string;
 }
 
@@ -102,7 +102,7 @@ describe('IME composition', () => {
           editor.cm.contentDOM.removeEventListener(type, record);
         }
 
-        const result = { commitCount: events.filter((type) => type === 'compositionend').length, events, value: editor.getValue() };
+        const result = { events, isMobile: obsidianModule.Platform.isMobileApp, value: editor.getValue() };
         leaf.detach();
         return result;
       },
@@ -111,12 +111,25 @@ describe('IME composition', () => {
     });
   }
 
+  /*
+   * The Android WebView can end a composition by itself, and the next step then opens another one (L88). The text
+   * still comes out right, so there the number of compositions is only a lower bound. On desktop it is exact.
+   */
+  function expectCompositionCount(result: ComposeResult, eventType: string, expectedCount: number): void {
+    const count = result.events.filter((type) => type === eventType).length;
+    if (result.isMobile) {
+      expect(count).toBeGreaterThanOrEqual(expectedCount);
+    } else {
+      expect(count).toBe(expectedCount);
+    }
+  }
+
   it('should compose word by word, the commit carrying the separator', async () => {
     const result = await compose({ chunking: 'word', notePath: 'word.md', text: 'brb now ' });
 
     expect(result.value).toBe('brb now ');
-    expect(result.commitCount).toBe(2);
-    expect(result.events.filter((type) => type === 'compositionstart')).toHaveLength(2);
+    expectCompositionCount(result, 'compositionend', 2);
+    expectCompositionCount(result, 'compositionstart', 2);
     expect(result.events.filter((type) => type === 'compositionupdate').length).toBeGreaterThanOrEqual('brb'.length + 'now'.length);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
@@ -124,7 +137,7 @@ describe('IME composition', () => {
     const result = await compose({ chunking: 'character', notePath: 'character.md', text: 'brb ' });
 
     expect(result.value).toBe('brb ');
-    expect(result.commitCount).toBe('brb '.length);
+    expectCompositionCount(result, 'compositionend', 'brb '.length);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
   async function composeWithStolenFocus(input: StolenFocusInput): Promise<StolenFocusResult> {
