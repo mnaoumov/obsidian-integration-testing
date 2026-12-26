@@ -122,6 +122,12 @@ import {
 } from '../mobile-vault-picker-snapshot.ts';
 import { probeMobileVaultStartup } from '../mobile-vault-startup.ts';
 import {
+  checkIsLostBrowserError,
+  findPackageUpdateKill,
+  PACKAGE_UPDATE_KILL_QUERY,
+  PackageUpdateKillError
+} from '../package-update-kill.ts';
+import {
   buildEmptyDeviceFileQuery,
   buildPushedFilesStillEmptyMessage,
   getDeviceFilePath,
@@ -1043,6 +1049,9 @@ export class AppiumTransport implements ObsidianTransport {
           this.isInWebViewContext = true;
           return;
         } catch (error: unknown) {
+          // Not worth a retry even when Appium could start a new ChromeDriver session: the relaunched Obsidian can stay
+          // on a blank page for the whole app-start budget (AGENTS.md L111).
+          await this.throwIfStoppedByPackageUpdate(error);
           lastSwitchError = error;
           log(`[appium-transport] Could not switch to Obsidian's page: ${String(error)}. Resetting to NATIVE_APP before retrying...`);
           try {
@@ -1123,6 +1132,7 @@ export class AppiumTransport implements ObsidianTransport {
         });
       }
 
+      await this.throwIfStoppedByPackageUpdate(error);
       throw error;
     }
   }
@@ -1514,7 +1524,8 @@ export class AppiumTransport implements ObsidianTransport {
    * `NATIVE_APP` and switches back, which makes Appium re-select the WebView rather than
    * short-circuit.
    *
-   * Best-effort and never throws: the caller's next probe is what says whether it worked.
+   * Best-effort: the caller's next probe is what says whether it worked. It throws only when Android stopped Obsidian
+   * for a package update ({@link throwIfStoppedByPackageUpdate}), which no recovery undoes.
    */
   private async recoverWebViewWindow(): Promise<void> {
     this.isWebViewWindowStale = false;
@@ -1545,6 +1556,9 @@ export class AppiumTransport implements ObsidianTransport {
     try {
       await this.ensureWebViewContext();
     } catch (error: unknown) {
+      if (error instanceof PackageUpdateKillError) {
+        throw error;
+      }
       log(`[appium-transport] WebView window recovery: could not re-select the WebView context: ${errorToString(error)}`);
     }
   }
@@ -1619,6 +1633,38 @@ export class AppiumTransport implements ObsidianTransport {
   }
 
   /**
+   * Throws {@link PackageUpdateKillError} when the driver's error is what a force-stop leaves behind and the device log
+   * says Android stopped Obsidian for a package update (AGENTS.md L111). Otherwise returns, and the caller reports the
+   * error it has.
+   *
+   * @param error - What the driver reported.
+   * @throws PackageUpdateKillError when a package update is the cause.
+   */
+  private async throwIfStoppedByPackageUpdate(error: unknown): Promise<void> {
+    const isBrowserLost = classifyWebViewProbeFailure(error) === 'session-terminated' || checkIsLostBrowserError(errorToString(error));
+    if (this.platform !== 'android' || !isBrowserLost) {
+      return;
+    }
+
+    let output: string;
+    try {
+      output = await exec(['adb', '-s', this.deviceId, 'shell', PACKAGE_UPDATE_KILL_QUERY], {
+        isQuiet: true,
+        shouldIgnoreExitCode: true,
+        timeoutInMilliseconds: LOGCAT_DUMP_TIMEOUT_IN_MILLISECONDS
+      });
+    } catch (queryError: unknown) {
+      log(`[appium-transport] Could not read the device log for a lost session: ${errorToString(queryError)}`);
+      return;
+    }
+
+    const kill = findPackageUpdateKill({ appId: this.appId, output });
+    if (kill) {
+      throw new PackageUpdateKillError({ cause: error, kill });
+    }
+  }
+
+  /**
    * Drops the `process.on('exit')` handler that would otherwise close an already-closed channel, and would
    * stack a listener per reconnect.
    */
@@ -1658,6 +1704,7 @@ export class AppiumTransport implements ObsidianTransport {
       } catch (error: unknown) {
         const failure = classifyWebViewProbeFailure(error);
         if (failure === 'session-terminated') {
+          await this.throwIfStoppedByPackageUpdate(error);
           throw new Error(`The Appium session ended while waiting for Obsidian after a WebView window recovery: ${errorToString(error)}`, {
             cause: error
           });
@@ -1755,6 +1802,7 @@ export class AppiumTransport implements ObsidianTransport {
       const probe = 'probe' in outcome ? outcome.probe : undefined;
 
       if ('failure' in outcome && outcome.failure === 'session-terminated') {
+        await this.throwIfStoppedByPackageUpdate(outcome.error);
         throw new Error(
           buildSessionTerminatedMessage({ deviceVaultPath, elapsedInMilliseconds: Date.now() - start, error: outcome.error, phase }),
           { cause: outcome.error }

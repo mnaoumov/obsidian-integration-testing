@@ -199,6 +199,12 @@ import {
   resolveFrameworkReadyTimeoutInMilliseconds
 } from '../android/framework-readiness.ts';
 import {
+  DISABLE_PLAY_STORE_ADB_ARGUMENTS,
+  parseDisablePlayStoreOutput,
+  PLAY_STORE_PACKAGE,
+  willDisablePlayStore
+} from '../android/play-store.ts';
+import {
   resolveInstallerCompatibilityAction,
   willThrowOnIncompatibleInstaller,
   willThrowOnSilentAsarFallback,
@@ -293,6 +299,11 @@ const AVD_PROBE_ATTEMPT_COUNT = 2;
  * opposite. 30s is ~15x the idle cost, which is that inflation with room.
  */
 const ADB_DUMPSYS_TIMEOUT_IN_MILLISECONDS = 30_000;
+
+/**
+ * Budget for `pm disable-user`, which runs in the same contended window after a boot as `dumpsys`.
+ */
+const ADB_PACKAGE_MANAGER_TIMEOUT_IN_MILLISECONDS = 30_000;
 const APPIUM_CONNECTION_RETRY_COUNT = 3;
 const APPIUM_ESCALATED_STOP_TIMEOUT_IN_MILLISECONDS = 5000;
 const APPIUM_OUTPUT_TAIL_MAX_LENGTH = 8000;
@@ -843,6 +854,11 @@ interface StartAppiumAndEmulatorParams {
   readonly shouldAutoStartAppium?: boolean | undefined;
 
   /**
+  Whether the Play Store is turned off on an emulator this harness owns.
+   */
+  readonly shouldDisablePlayStore: boolean;
+
+  /**
   Whether the auto-started emulator may resume and refresh the AVD's boot snapshot (omitted → cold boot).
    */
   readonly shouldReuseEmulatorSnapshot?: boolean | undefined;
@@ -1350,6 +1366,7 @@ class AppiumTransportFactory {
           port,
           shouldAutoInstallAppiumDependencies: willAutoInstallAppiumDependencies(options),
           shouldAutoStartAppium: options.shouldAutoStartAppium,
+          shouldDisablePlayStore: willDisablePlayStore(options),
           shouldReuseEmulatorSnapshot: options.shouldReuseEmulatorSnapshot
         });
 
@@ -1587,6 +1604,45 @@ class AppiumTransportFactory {
         probeTimeoutInMilliseconds: DEVICE_LIVENESS_TIMEOUT_IN_MILLISECONDS,
         verdict
       });
+  }
+
+  /**
+   * Turns the Play Store off, so it cannot update the WebView and force-stop Obsidian mid-run (AGENTS.md L111).
+   *
+   * Best-effort: without it the run only has the exposure it had before.
+   *
+   * Only on an emulator this harness owns: a phone or a hand-booted AVD keeps its Play Store.
+   *
+   * @param device - The connected device.
+   */
+  private async disablePlayStore(device: EnsureDeviceConnectedResult): Promise<void> {
+    if (device.emulatorProcess === undefined && device.ownedEmulatorPids.length === 0) {
+      return;
+    }
+
+    const deviceId = device.actualDeviceId;
+    const output = await new Promise<string>((resolve) => {
+      execFile(
+        'adb',
+        ['-s', deviceId, ...DISABLE_PLAY_STORE_ADB_ARGUMENTS],
+        { timeout: ADB_PACKAGE_MANAGER_TIMEOUT_IN_MILLISECONDS },
+        (error, stdout, stderr) => {
+          resolve([stdout, stderr, error?.message].filter(Boolean).join('\n'));
+        }
+      );
+    });
+
+    const outcome = parseDisablePlayStoreOutput(output);
+    if (outcome === 'absent') {
+      this.log(`Device ${deviceId} has no Play Store, so nothing updates its WebView mid-run.`);
+    } else if (outcome === 'disabled') {
+      this.log(
+        `The Play Store is off on device ${deviceId}, so it cannot update the WebView mid-run and stop Obsidian. `
+          + `Undo with \`adb -s ${deviceId} shell pm enable ${PLAY_STORE_PACKAGE}\`, or set \`shouldDisablePlayStore: false\`.`
+      );
+    } else {
+      this.log(`Warning: could not turn the Play Store off on device ${deviceId}; a WebView update may stop Obsidian mid-run: ${output.trim()}`);
+    }
   }
 
   private dumpConnectivity(deviceId: string): Promise<ConnectivityProbeResult> {
@@ -2637,7 +2693,7 @@ class AppiumTransportFactory {
   }
 
   private async startAppiumAndEmulator(params: StartAppiumAndEmulatorParams): Promise<StartAppiumAndEmulatorResult> {
-    const { appiumDriverLoadTimeoutInMilliseconds, appiumStartTimeoutInMilliseconds, appiumUrl, avdName, deviceIdleTimeoutInMilliseconds, emulatorBootTimeoutInMilliseconds, emulatorCpuCount, emulatorDnsServers, frameworkReadyTimeoutInMilliseconds, isAppiumConsoleVisible, isEmulatorVisible, networkReadyTimeoutInMilliseconds, port, shouldAutoInstallAppiumDependencies, shouldAutoStartAppium, shouldReuseEmulatorSnapshot } = params;
+    const { appiumDriverLoadTimeoutInMilliseconds, appiumStartTimeoutInMilliseconds, appiumUrl, avdName, deviceIdleTimeoutInMilliseconds, emulatorBootTimeoutInMilliseconds, emulatorCpuCount, emulatorDnsServers, frameworkReadyTimeoutInMilliseconds, isAppiumConsoleVisible, isEmulatorVisible, networkReadyTimeoutInMilliseconds, port, shouldAutoInstallAppiumDependencies, shouldAutoStartAppium, shouldDisablePlayStore, shouldReuseEmulatorSnapshot } = params;
 
     let needsAppiumStart = false;
     let appiumServerMarker: AppiumServerMarker | undefined;
@@ -2708,6 +2764,10 @@ class AppiumTransportFactory {
       });
 
       throw getSettledFailure([appiumOutcome, deviceOutcome]);
+    }
+
+    if (shouldDisablePlayStore) {
+      await this.disablePlayStore(deviceResult);
     }
 
     return {

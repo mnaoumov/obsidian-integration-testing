@@ -26,6 +26,10 @@ import {
 import { probeAppReadyAfterWindowRecovery } from '../app-ready-after-window-recovery.ts';
 import { snapshotMobileVaultPicker } from '../mobile-vault-picker-snapshot.ts';
 import { probeMobileVaultStartup } from '../mobile-vault-startup.ts';
+import {
+  PACKAGE_UPDATE_KILL_QUERY,
+  PackageUpdateKillError
+} from '../package-update-kill.ts';
 import { checkHasLocalStorage } from '../webview-main-window.ts';
 import { AppiumTransport } from './transport-appium.ts';
 
@@ -1036,6 +1040,68 @@ describe('AppiumTransport.evaluate', () => {
 
     await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).rejects.toThrow('The Appium session ended while waiting for Obsidian');
     expect(countEvalCalls()).toBe(1);
+  });
+
+  describe('when Android stopped Obsidian for a package update', () => {
+    const KILL_LOG = '1798266282\n1798266279.500  1034  1100 I ActivityManager: Killing 7013:md.obsidian/u0a212 (adj 0): stop com.google.android.webview due to installPackageLI';
+    const SESSION_DELETED = new Error('invalid session id: session deleted as the browser has closed the connection');
+
+    beforeEach(() => {
+      mockExec.mockReset().mockImplementation(async (command) => noopAsync().then(() => command.includes(PACKAGE_UPDATE_KILL_QUERY) ? KILL_LOG : ''));
+    });
+
+    it('names the update when the eval finds the session ended', async () => {
+      routeExecute([SESSION_DELETED]);
+
+      const error = await transport.evaluate('"hello"', { cwd: '/tmp' }).catch((evalError: unknown) => evalError);
+      expect(error).toBeInstanceOf(PackageUpdateKillError);
+      expect((error as Error).cause).toBe(SESSION_DELETED);
+      expect(countEvalCalls()).toBe(1);
+    });
+
+    it('fails at once when ChromeDriver no longer fits the WebView', async () => {
+      mockBrowser.switchContext.mockRejectedValue(new Error('Can\'t restart when we\'re not online when running "context"'));
+
+      await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).rejects.toThrow(PackageUpdateKillError);
+      expect(mockBrowser.switchContext).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not hidden by the window recovery', async () => {
+      routeExecute([new Error('no such window: target window already closed')]);
+      mockBrowser.getWindowHandles.mockResolvedValueOnce(['CDwindow-old']).mockRejectedValue(new Error('no such window'));
+      mockBrowser.switchContext
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValue(new Error('This version of ChromeDriver only supports Chrome version 155'));
+
+      await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).rejects.toThrow(PackageUpdateKillError);
+    });
+
+    it('is named by the startup poll', async () => {
+      mockBrowser.execute.mockResolvedValueOnce([]).mockResolvedValueOnce(undefined).mockRejectedValue(SESSION_DELETED);
+
+      await expect(transport.registerVault('/tmp/my-vault')).rejects.toThrow(PackageUpdateKillError);
+    });
+
+    it('is named by the lost-eval diagnosis', async () => {
+      routeExecute([SESSION_DELETED]);
+
+      await expect(transport.describeLostEvalResult(Date.now())).resolves.toContain('`com.google.android.webview` was updated');
+    });
+
+    it('does not ask the device about an unrelated error', async () => {
+      routeExecute([new Error('javascript error: boom')]);
+
+      await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).rejects.toThrow('boom');
+      expect(mockExec).not.toHaveBeenCalledWith(expect.arrayContaining([PACKAGE_UPDATE_KILL_QUERY]), expect.anything());
+    });
+  });
+
+  it('reports the driver error itself when the device log cannot be read', async () => {
+    mockExec.mockReset().mockRejectedValue(new Error('adb is gone'));
+    routeExecute([new Error('invalid session id')]);
+
+    await expect(transport.evaluate('"hello"', { cwd: '/tmp' })).rejects.toThrow('invalid session id');
   });
 
   it('does not retry an error that is not a closed window', async () => {
