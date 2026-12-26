@@ -16,12 +16,15 @@ import {
 interface MockEnv {
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test changes the environment path to exercise platform config resolution.
   APPDATA: string | undefined;
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test changes the environment path to exercise platform config resolution.
+  XDG_CONFIG_HOME: string | undefined;
 }
 
 const mockReadFileSync = vi.hoisted(() => vi.fn<(path: string, encoding: string) => string>());
 const mockWriteFileSync = vi.hoisted(() => vi.fn<(path: string, content: string) => void>());
 const mockPlatform = vi.hoisted(() => ({ value: 'win32' }));
-const mockEnv = vi.hoisted((): MockEnv => ({ APPDATA: String.raw`C:\Users\test\AppData\Roaming` }));
+// `XDG_CONFIG_HOME` is pinned to unset because some hosts export it, GitHub's Linux runners among them.
+const mockEnv = vi.hoisted((): MockEnv => ({ APPDATA: String.raw`C:\Users\test\AppData\Roaming`, XDG_CONFIG_HOME: undefined }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -128,20 +131,15 @@ describe('isVaultRegistered', () => {
   it('should honor XDG_CONFIG_HOME on Linux when set', () => {
     mockPlatform.value = 'linux';
     const savedAppData = mockEnv.APPDATA;
-    const savedXdg = process.env['XDG_CONFIG_HOME'];
     mockEnv.APPDATA = undefined;
-    process.env['XDG_CONFIG_HOME'] = '/custom/xdg';
+    mockEnv.XDG_CONFIG_HOME = '/custom/xdg';
     mockReadFileSync.mockReturnValue(OBSIDIAN_JSON);
     isVaultRegistered(String.raw`F:\Obsidian`);
     expect(mockReadFileSync).toHaveBeenLastCalledWith(
       expect.stringMatching(/custom.xdg.obsidian/),
       'utf-8'
     );
-    if (savedXdg === undefined) {
-      delete process.env['XDG_CONFIG_HOME'];
-    } else {
-      process.env['XDG_CONFIG_HOME'] = savedXdg;
-    }
+    mockEnv.XDG_CONFIG_HOME = undefined;
     mockEnv.APPDATA = savedAppData;
     mockPlatform.value = 'win32';
   });
