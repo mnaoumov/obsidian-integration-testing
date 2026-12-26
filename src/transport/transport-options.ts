@@ -362,6 +362,21 @@ export interface ObsidianAndroidAppiumTransportOptions extends FailureArtifactsT
   readonly shouldAutoStartAppium?: boolean;
 
   /**
+   * Whether the harness turns the Play Store off on an emulator it started.
+   *
+   * The Play Store updates apps by itself some minutes after a boot, and when it updates the WebView, Android
+   * force-stops Obsidian in the middle of the run. When `true` (the default) the harness runs `adb shell pm
+   * disable-user --user 0 com.android.vending` before it opens the session. The setting stays in the AVD, so its
+   * WebView keeps the version it has until you turn the Play Store on again with `adb shell pm enable
+   * com.android.vending`. An older WebView is not a problem for Appium, which downloads the matching ChromeDriver.
+   *
+   * A device the harness did not start is never touched, and an image without the Play Store has nothing to turn off.
+   *
+   * @default `true`
+   */
+  readonly shouldDisablePlayStore?: boolean;
+
+  /**
    * Whether a `dist/` older than the sources it was built from fails the run.
    *
    * When `true` (the default) the global setup compares `main.js` in the dist

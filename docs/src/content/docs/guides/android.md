@@ -113,6 +113,7 @@ Besides the required `appiumUrl` and `avdName`, the transport accepts these opti
 | `sessionConnectionRetryTimeoutInMilliseconds` | Max wait to establish the Appium session (UiAutomator2 install + app launch); the dominant startup cost.               | `180000`               |
 | `shouldAutoInstallAppiumDependencies`         | Auto-install missing Appium and the UiAutomator2 driver before auto-starting the server (global `npm install -g`).     | `true`                 |
 | `shouldAutoStartAppium`                       | Auto-start the Appium server when it is not already reachable.                                                         | `true`                 |
+| `shouldDisablePlayStore`                      | Turn the Play Store off on an emulator the harness started, so it cannot update the WebView mid-run.                   | `true`                 |
 | `shouldReuseEmulatorSnapshot`                 | Let the emulator load **and** save the AVD's boot snapshot. Off by default: every run cold-boots a hermetic guest.     | `false`                |
 | `shouldSweepLeftovers`                        | Remove the temp vaults / instance profiles earlier runs leaked.                                                        | `true`                 |
 | `systemThemeReadyTimeoutInMilliseconds`       | Max wait, before a vault opens, for SystemUI to apply its theme, which would relaunch Obsidian mid-test. `0` skips.    | `240000`               |
@@ -146,6 +147,14 @@ feature`), which the emulator reports only to its own stdout. Kill the unrespons
 ```
 
 The recovery is exactly what the message says. Note that under `-no-window` (the default) the process holding the AVD is `qemu-system-x86_64-headless`, **not** `qemu-system-x86_64`, so the obvious `Get-Process -Name qemu-system-x86_64` filter does not find it — match `qemu*` instead. Physical handsets and TCP-attached devices are never probed, so a phone plugged into the host cannot trigger this.
+
+### "Android force-stopped Obsidian ... because `com.google.android.webview` was updated"
+
+The Play Store updates apps by itself some minutes after a boot. When it updates the WebView, Android stops every app that uses it, Obsidian included, so the run loses its session and every later test fails the same way. Start the run again: a new run downloads the ChromeDriver that matches the new version.
+
+On an emulator it started, the harness prevents this by running `adb shell pm disable-user --user 0 com.android.vending` before the session opens. The setting stays in the AVD, and its WebView keeps the version it has. To update the WebView, run `adb shell pm enable com.android.vending` on a device you booted yourself and let the Play Store do it. Set `shouldDisablePlayStore: false` to keep the Play Store on during runs.
+
+The harness never changes a phone or an emulator you booted yourself, so run the `disable-user` command there if you see this error.
 
 ### An emulator left running by an earlier run
 
