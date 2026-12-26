@@ -146,6 +146,8 @@ it.each(['headers', 'body', 'websocket'])('bounds a stalled CDP %s operation and
   });
   server.on('upgrade', (_request, socket) => {
     stalledSocket = socket;
+    // An HTTP server keeps a socket half-open after the client's FIN, so this side has to end too before it is destroyed.
+    socket.on('end', () => socket.end());
     socket.resume();
   });
   await new Promise<void>((resolve) => {
