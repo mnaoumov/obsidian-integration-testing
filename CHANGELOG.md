@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 19.1.0
+
+This release has 2 new features and 2 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **vault:** keep the native mobile interface off in harness vaults
+- let `useInMemoryClipboard` hold an image or a file
+
+### Fixed
+
+- **desktop:** give the OS focus back from a hidden test window on Windows
+- **android:** attach to Obsidian's own page, not to a sidebar, on Obsidian 1.16.2
+
 ## 19.0.1
 
 This release has 5 fixes and 5 documentation changes. 13 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
