@@ -57,10 +57,10 @@ beforeEach(() => {
 });
 
 describe('ensureHeadlessVaultConfig', () => {
-  it('writes both headless defaults into a vault that has no app.json yet', async () => {
+  it('writes the headless defaults into a vault that has no app.json yet', async () => {
     await ensureHeadlessVaultConfig({ label: LABEL, vaultPath: VAULT_PATH });
 
-    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, settingsPopoutWindow: false });
+    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false });
   });
 
   it('turns the settings popout OFF rather than merely writing the key', async () => {
@@ -86,16 +86,17 @@ describe('ensureHeadlessVaultConfig', () => {
     expect(readWrittenConfig()).toEqual({
       alwaysUpdateLinks: true,
       attachmentFolderPath: 'attachments',
+      mobileNativeInterface: false,
       settingsPopoutWindow: false
     });
   });
 
-  it('overrides a popout preference carried in by populate, because the harness default is not a suggestion', async () => {
-    mockReadFile.mockResolvedValue(JSON.stringify({ alwaysUpdateLinks: false, settingsPopoutWindow: true }));
+  it('overrides preferences carried in by populate, because the harness default is not a suggestion', async () => {
+    mockReadFile.mockResolvedValue(JSON.stringify({ alwaysUpdateLinks: false, mobileNativeInterface: true, settingsPopoutWindow: true }));
 
     await ensureHeadlessVaultConfig({ label: LABEL, vaultPath: VAULT_PATH });
 
-    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, settingsPopoutWindow: false });
+    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false });
   });
 
   it('starts from an empty config when the existing app.json is unreadable', async () => {
@@ -103,11 +104,11 @@ describe('ensureHeadlessVaultConfig', () => {
 
     await ensureHeadlessVaultConfig({ label: LABEL, vaultPath: VAULT_PATH });
 
-    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, settingsPopoutWindow: false });
+    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false });
   });
 
   it('honours a configDirectory override, which the vault is the one reading', async () => {
-    // Writing into `.obsidian` while the vault reads `.obsidian-desktop` drops both defaults with no
+    // Writing into `.obsidian` while the vault reads `.obsidian-desktop` drops the defaults with no
     // error to say so -- the failure the override path had before this parameter existed.
     await ensureHeadlessVaultConfig({ configDirectory: '.obsidian-desktop', label: LABEL, vaultPath: VAULT_PATH });
 

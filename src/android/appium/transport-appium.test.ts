@@ -1,5 +1,6 @@
 import type { Browser } from 'webdriverio';
 
+import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
   beforeEach,
@@ -420,6 +421,7 @@ describe('AppiumTransport.registerVault', () => {
     expect(command).toContain('-s');
     expect(command).toContain('emulator-5554');
     expect(command.at(-1)).toBe('/sdcard/Documents/my-vault/.obsidian/app.json');
+    expect(vi.mocked(writeFile)).toHaveBeenCalledWith(command.at(-2), '{"mobileNativeInterface":false}', 'utf-8');
   });
 
   it('should create the .obsidian directory on the device before pushing the marker', async () => {

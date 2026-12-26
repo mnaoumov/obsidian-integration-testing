@@ -5,12 +5,13 @@
  * for the few tests that need a different value than the harness's headless
  * default.
  *
- * `ensureHeadlessVaultConfig` writes `alwaysUpdateLinks: true` and
- * `settingsPopoutWindow: false` into every vault the harness provisions, before
- * that vault is ever opened, and neither is a knob a consumer configures — see
+ * `ensureHeadlessVaultConfig` writes `alwaysUpdateLinks: true`,
+ * `mobileNativeInterface: false` and `settingsPopoutWindow: false` into every
+ * vault the harness provisions, before that vault is ever opened, and none of
+ * them is a knob a consumer configures — see
  * the project `AGENTS.md` (**L48**). That is right for almost every test, and
- * wrong for the few whose **subject is** the second Electron window the popout
- * creates: a test that waits on `activeWindow !== window`, or reads
+ * wrong for the few whose **subject is** what a default turns off, such as the
+ * second Electron window the popout creates: a test that waits on `activeWindow !== window`, or reads
  * `app.setting.popout`, never observes the thing it asserts and simply times out.
  *
  * Those tests opt back in through here rather than by hand, which buys three

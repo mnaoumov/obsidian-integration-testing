@@ -117,4 +117,20 @@ describe('headless vault defaults on Android', () => {
 
     expect(settingsPopoutWindow).toBe(false);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  // Obsidian 1.16.0 ships this `true`, and then a phone draws its menus outside the page. The key is read off
+  // `app.vault.config`, what the vault itself carries, so the case also holds on an older version.
+  it('should open the vault with the native mobile interface off', async () => {
+    const state = await evalInObsidian({
+      callback({ app }): unknown {
+        return {
+          hasNativeChrome: activeDocument.body.hasClass('has-native-chrome'),
+          mobileNativeInterface: app.vault.config.mobileNativeInterface
+        };
+      },
+      vaultPath: vault.path
+    });
+
+    expect(state).toEqual({ hasNativeChrome: false, mobileNativeInterface: false });
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
 });
