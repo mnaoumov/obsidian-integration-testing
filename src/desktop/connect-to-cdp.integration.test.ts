@@ -15,6 +15,7 @@ import {
   vi
 } from 'vitest';
 
+import type { CommonArguments } from '../eval/eval-in-obsidian.ts';
 import type { CdpConnection } from './connect-to-cdp.ts';
 
 import { getFunctionExpressionString } from '../eval/function-expression.ts';
@@ -41,6 +42,36 @@ interface ObsidianModuleProbe {
   Whether community plugins were already on before the call.
   */
   readonly wasEnabled: boolean;
+}
+
+/**
+ * What {@link samplePopoutState} reads.
+ */
+interface PopoutState {
+  /**
+  `document.hasFocus()` of the popout once its window gave the OS focus back.
+  */
+  readonly hasPageFocus: boolean;
+
+  /**
+  Whether `activeWindow` came back to the main window when the popout closed.
+  */
+  readonly isActiveWindowBack: boolean;
+
+  /**
+  Whether the popout's window still holds the OS focus.
+  */
+  readonly isFocusHeld: boolean;
+
+  /**
+  Whether the popout sits beyond the screen's right edge.
+  */
+  readonly isOffscreen: boolean;
+
+  /**
+  Whether the popout was ever seen on screen, from the moment it opened.
+  */
+  readonly wasOnScreen: boolean;
 }
 
 /**
@@ -112,6 +143,54 @@ async function sampleWindowState(): Promise<string> {
   function tick(): void {
     rafCount++;
     requestAnimationFrame(tick);
+  }
+}
+
+const HIDDEN_POPOUT_STATE: PopoutState = {
+  hasPageFocus: true,
+  isActiveWindowBack: true,
+  isFocusHeld: false,
+  isOffscreen: true,
+  wasOnScreen: false
+};
+
+/**
+ * Opens a popout, waits for it to become the active window and give the OS focus back, and closes it. Runs serialized
+ * inside Obsidian.
+ *
+ * @param args - The common arguments of the callback.
+ * @returns A promise resolving to the {@link PopoutState}.
+ */
+async function samplePopoutState({ app, lib, obsidianModule }: CommonArguments): Promise<PopoutState> {
+  const SETTLE_DELAY_IN_MILLISECONDS = 500;
+  const leaf = app.workspace.openPopoutLeaf();
+  const popoutWindow = leaf.getContainer().win;
+  try {
+    const { electronWindow } = popoutWindow;
+    let wasOnScreen = false;
+    await lib.waitUntil({
+      intervalInMilliseconds: 10,
+      message: 'the popout to become the active window',
+      predicate: () => {
+        // The page's own `screenX` lags behind the window it is in.
+        wasOnScreen ||= electronWindow.isVisible() && (electronWindow.getPosition()[0] ?? 0) < window.screen.width;
+        return activeWindow === popoutWindow;
+      }
+    });
+    await sleep(SETTLE_DELAY_IN_MILLISECONDS);
+    // The typings declare `isFocusable()` as returning nothing; it returns a boolean.
+    const isFocusable = (electronWindow.isFocusable as () => boolean)();
+    const state = {
+      hasPageFocus: popoutWindow.document.hasFocus(),
+      isFocusHeld: obsidianModule.Platform.isWin && electronWindow.isFocused() && isFocusable,
+      isOffscreen: popoutWindow.screenX >= window.screen.width,
+      wasOnScreen
+    };
+    leaf.detach();
+    await lib.waitUntil({ message: 'the popout to close', predicate: () => popoutWindow.closed });
+    return { ...state, isActiveWindowBack: activeDocument === document };
+  } finally {
+    leaf.detach();
   }
 }
 
@@ -214,6 +293,24 @@ describe('connect-to-cdp integration', () => {
       const reloadedState = JSON.parse(await connection.invoke(WINDOW_STATE_EXPR)) as WindowState;
       expect(reloadedState.isFocusHeld).toBe(false);
       expect(reloadedState.hasPageFocus).toBe(true);
+    } finally {
+      await connection.dispose();
+    }
+  }, LAUNCH_TIMEOUT_IN_MILLISECONDS);
+
+  it('hides a popout of a hidden window, whose page still becomes the active one', async () => {
+    const connection = await connectToCdp({ isObsidianAppVisible: false });
+    try {
+      expect(await connection.evalInObsidian({ callback: samplePopoutState })).toStrictEqual(HIDDEN_POPOUT_STATE);
+
+      // The wrapper of `window.open` goes with the page, so a reloaded page needs its own.
+      const timeOriginBefore = await connection.invoke('String(performance.timeOrigin)');
+      await connection.invoke('(window.setTimeout(function () { window.location.reload(); }, 50), "reloading")');
+      await vi.waitFor(async () => {
+        expect(await connection.invoke('String(performance.timeOrigin)')).not.toBe(timeOriginBefore);
+        expect(await connection.invoke('String(app.workspace.layoutReady)')).toBe('true');
+      }, { interval: 500, timeout: 30_000 });
+      expect(await connection.evalInObsidian({ callback: samplePopoutState })).toStrictEqual(HIDDEN_POPOUT_STATE);
     } finally {
       await connection.dispose();
     }

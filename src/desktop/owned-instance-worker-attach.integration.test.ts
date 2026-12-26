@@ -41,6 +41,15 @@ import { getTemporaryVault } from '../vitest/global-setup.ts';
 const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 60_000;
 
 /**
+How the second vault's window stands on the desktop.
+*/
+interface HiddenWindowState {
+  readonly hasPageFocus: boolean;
+  readonly isFocusableOnWindows: boolean;
+  readonly isOffscreen: boolean;
+}
+
+/**
 What the routing probe reads back from the window it ran against.
 */
 interface VaultProbe {
@@ -131,6 +140,25 @@ describe('second registered vault routes to its own window', () => {
     expect(view.hasFreshManifest).toBe(true);
     // ...and the shared setup vault is a genuinely different window.
     expect(view.basePath).not.toBe(inject('temporaryVaultPath'));
+  });
+
+  it('hides the window it opened, as the global setup hid the first one', async () => {
+    const state = await evalInObsidian({
+      callback(): HiddenWindowState {
+        const ownWindow = globalThis.electron.remote.getCurrentWindow();
+        // The typings declare `isFocusable()` as returning nothing; it returns a boolean.
+        const isFocusable = (ownWindow.isFocusable as () => boolean)();
+        return {
+          hasPageFocus: document.hasFocus(),
+          isFocusableOnWindows: process.platform === 'win32' && isFocusable,
+          isOffscreen: window.screenX >= window.screen.width
+        };
+      },
+      vaultPath: vault.path
+    });
+
+    // Never focusable, not even once: the window was hidden before Obsidian showed it.
+    expect(state).toStrictEqual({ hasPageFocus: true, isFocusableOnWindows: false, isOffscreen: true });
   });
 });
 

@@ -3843,6 +3843,7 @@ async function createCdpTransport(options?: ObsidianCdpTransportOptions): Promis
       cdpPort: options.port,
       commandTimeoutInMilliseconds: options.commandTimeoutInMilliseconds,
       isHarnessOwnedInstance: options.isHarnessOwnedInstance,
+      isObsidianAppVisible: options.isObsidianAppVisible,
       pluginCoverageDirectory: resolvePluginCoverageDirectory(options) ?? undefined,
       vaultReadyTimeoutInMilliseconds: options.vaultReadyTimeoutInMilliseconds
     }));
