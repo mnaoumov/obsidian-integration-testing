@@ -145,6 +145,32 @@ Both files share the same `createSetup` instance through the common module, so `
 
 When wiring `TemporaryVault` yourself, without a framework global setup, call `vault.populate()` before `vault.register()`, as shown above.
 
+## The Obsidian settings the harness writes
+
+The global setup writes three settings into its vault's `app.json` before Obsidian opens it, because no user is there to answer or see what Obsidian's own defaults do:
+
+| Setting | Value | What Obsidian's own default does |
+| --- | --- | --- |
+| `alwaysUpdateLinks` | `true` | A rename that touches links waits for an answer to a dialog. |
+| `mobileNativeInterface` | `false` | From Obsidian 1.16.0, a phone draws menus, notices and search fields outside the page, where a test cannot read or press them. |
+| `settingsPopoutWindow` | `false` | The settings open in a second window. |
+
+They replace the values your own `app.json` in `populate` has for these keys. A test that needs another value sets it for its own length with `withAppConfig`, which puts the old one back:
+
+```ts
+import { withAppConfig } from 'obsidian-integration-testing';
+
+await withAppConfig({
+  configKey: 'mobileNativeInterface',
+  value: true,
+  callback: async () => {
+    // The native interface is on here.
+  }
+});
+```
+
+A vault you register yourself on Android gets `mobileNativeInterface: false` only when it has no `app.json` of its own. If you populate one, put the key in it.
+
 ## Seed a plugin's `demo-vault/`
 
 A plugin's committed `demo-vault/` often needs more than the plugin under test — `CodeScript Toolkit` (`fix-require-modules`) to run its `code-button` blocks, say, or the `demo-vault-helper` bootstrap. Two pieces make that a one-liner:

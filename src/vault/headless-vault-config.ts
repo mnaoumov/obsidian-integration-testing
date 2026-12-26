@@ -4,10 +4,10 @@
  * Writes the vault-level Obsidian settings a **headless** run needs into a
  * harness-owned vault's `app.json`, before that vault is ever opened.
  *
- * Both keys here are defaults rather than knobs: they are what a run with no
+ * All three keys here are defaults rather than knobs: they are what a run with no
  * user in front of it wants unconditionally, so no consumer has to know the
- * internal exists. Neither is expressible through the transport options, and
- * neither is something a plugin under test should have to set for itself.
+ * internal exists. None is expressible through the transport options, and
+ * none is something a plugin under test should have to set for itself.
  *
  * - **`alwaysUpdateLinks: true`** — without it, any rename or move that affects
  *   links makes Obsidian's `FileManager.updateAllLinks` pop an interactive
@@ -27,6 +27,13 @@
  *   lives), but a screenshot cannot: `captureObsidianScreenshot` photographs the
  *   main window, which holds none of the settings UI, and nothing throws to say
  *   so. Turning it off keeps the modal in the window the harness drives.
+ * - **`mobileNativeInterface: false`** — Obsidian 1.16.0 added this setting and
+ *   ships it `true`. On a phone it draws menus, the navigation bar, notices and
+ *   search fields as native views outside the page, and moves each sidebar to a
+ *   page of its own, so a suite that drives the page finds no `.menu` and no
+ *   `.nav-file-title`. Versions before 1.16.0 never read the key. The Android
+ *   transport's vault marker carries the same key (see
+ *   {@link VAULT_MARKER_CONFIG}).
  *
  * The write **merges** into any existing `app.json` — one carried in by
  * `populate`, or seeded by a demo vault — so unrelated config survives, and it
@@ -47,13 +54,20 @@ const APP_JSON = 'app.json';
 const APP_JSON_INDENT = 2;
 
 /**
+ * The `app.json` the Android transport writes as a vault marker, for a vault
+ * that reached the device without one: a `TemporaryVault` a suite registers
+ * itself, which {@link ensureHeadlessVaultConfig} never sees.
+ */
+export const VAULT_MARKER_CONFIG = { mobileNativeInterface: false } as const;
+
+/**
  * Parameters for {@link ensureHeadlessVaultConfig}.
  */
 export interface EnsureHeadlessVaultConfigParams {
   /**
    * The vault's config folder name, when it is overridden away from
    * {@link DEFAULT_CONFIG_DIRECTORY}. Writing into `.obsidian` while the vault
-   * reads `.obsidian-desktop` drops both defaults silently, so the override has
+   * reads `.obsidian-desktop` drops the defaults silently, so the override has
    * to reach this far.
    *
    * @default `'.obsidian'`
@@ -95,12 +109,14 @@ export async function ensureHeadlessVaultConfig(params: EnsureHeadlessVaultConfi
   }
 
   appConfig['alwaysUpdateLinks'] = true;
+  appConfig['mobileNativeInterface'] = VAULT_MARKER_CONFIG.mobileNativeInterface;
   appConfig['settingsPopoutWindow'] = false;
 
   await mkdir(configDirectoryPath, { recursive: true });
   await writeFile(appJsonPath, JSON.stringify(appConfig, null, APP_JSON_INDENT));
   log(
     `[integration-setup:${label}] Wrote headless defaults to ${configDirectory}/${APP_JSON}`
-      + ' (alwaysUpdateLinks: rename support; settingsPopoutWindow off: settings stay in the driven window).'
+      + ' (alwaysUpdateLinks: rename support; mobileNativeInterface off: menus and sidebars stay in the page;'
+      + ' settingsPopoutWindow off: settings stay in the driven window).'
   );
 }

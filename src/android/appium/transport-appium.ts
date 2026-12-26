@@ -84,6 +84,7 @@ import { DEFAULT_EVAL_CAP_IN_MILLISECONDS } from '../../eval/eval-cap.ts';
 import { log } from '../../log.ts';
 import { exec } from '../../process/exec.ts';
 import { TEMP_VAULT_DIR_PREFIX } from '../../setup/leftover-cleanup.ts';
+import { VAULT_MARKER_CONFIG } from '../../vault/headless-vault-config.ts';
 import {
   buildAndroidWriteLossReport,
   drainAndroidWriteLossRewrites,
@@ -1400,13 +1401,13 @@ export class AppiumTransport implements ObsidianTransport {
    * only over a device that has not got one already.
    *
    * `browser.pushFile` (WebDriver base64) is an order of magnitude slower on a
-   * cold or loaded emulator — measured at 9–21s per call for this 2-byte marker,
+   * cold or loaded emulator — measured at 9–21s per call for a 2-byte marker,
    * versus sub-second over `adb`. This mirrors {@link pushFiles}, which switched
    * to `adb` for the same reason. `mkdir -p` guarantees the parent directory.
    *
    * ### Why it has to skip rather than always push
    *
-   * `adb push` is a **truncating overwrite**, not a merge, and the marker is `{}`.
+   * `adb push` is a **truncating overwrite**, not a merge, and the marker was `{}`.
    * `register` runs {@link pushFiles} first, which tars the whole host vault —
    * dotfiles included — so by the time this runs the device is already holding the
    * real `app.json` `ensureHeadlessVaultConfig` wrote for this run. Pushing the
@@ -1419,9 +1420,11 @@ export class AppiumTransport implements ObsidianTransport {
    * several runs apiece, and it surfaced as `EvalCapExceededError` naming the
    * transport cap, which sends the reader after the waiting rather than the sheet.
    *
-   * The marker exists solely to make Obsidian **recognize** the directory as a
-   * vault, and a real `app.json` does that better than `{}` does. So an existing
-   * one is left exactly as it is.
+   * The marker exists to make Obsidian **recognize** the directory as a
+   * vault, and a real `app.json` does that better. So an existing one is left
+   * exactly as it is. The marker's one key, {@link VAULT_MARKER_CONFIG}, keeps the
+   * native mobile interface of Obsidian 1.16.0 and newer off in a vault a suite
+   * registers itself, which nothing else configures.
    *
    * ### Why the probe is `cat` and not the teardown's `ls -d`
    *
@@ -1446,7 +1449,7 @@ export class AppiumTransport implements ObsidianTransport {
     const localMarker = join(tmpdir(), `obsidian-marker-${randomUUID()}.json`);
 
     try {
-      await writeFile(localMarker, '{}', 'utf-8');
+      await writeFile(localMarker, JSON.stringify(VAULT_MARKER_CONFIG), 'utf-8');
       await exec(['adb', '-s', this.deviceId, 'shell', 'mkdir', '-p', `${deviceVaultPath}/.obsidian`], { isQuiet: true });
       await exec(['adb', '-s', this.deviceId, 'push', localMarker, remoteMarker], { isQuiet: true });
     } finally {
