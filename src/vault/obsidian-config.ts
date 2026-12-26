@@ -16,7 +16,8 @@ import {
 import { homedir } from 'node:os';
 import {
   join,
-  resolve
+  posix,
+  win32
 } from 'node:path';
 import process from 'node:process';
 
@@ -136,12 +137,13 @@ export function isVaultRegistered(vaultPath: string): boolean {
  * Normalizes a vault path for comparison.
  * On Windows, paths are case-insensitive and separators may vary.
  *
+ * The path flavor follows `process.platform`, like the case rule, so the two cannot disagree.
+ *
  * @param vaultPath - The path to normalize.
  * @returns The normalized path.
  */
 function normalizePath(vaultPath: string): string {
-  const resolved = resolve(vaultPath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  return process.platform === 'win32' ? win32.resolve(vaultPath).toLowerCase() : posix.resolve(vaultPath);
 }
 
 /**

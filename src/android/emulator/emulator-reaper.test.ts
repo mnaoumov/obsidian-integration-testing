@@ -296,9 +296,12 @@ describe('buildEmulatorReaperRelayBootstrap', () => {
     const record: RelayRecord = await readRelayRecord(logFilePath);
 
     expect(record.argv).toEqual(['obsidian_test', '42']);
-    // The second half: the reaper's parent is that already-exited relay, so no edge leads back to this process.
-    expect(record.ppid).toBe(relayResult.pid);
+    // The second half: no edge leads from the reaper back to this process.
     expect(record.ppid).not.toBe(process.pid);
+    // Windows keeps naming the exited relay as the parent. POSIX hands the orphan to an adopting process, usually `init`.
+    if (process.platform === 'win32') {
+      expect(record.ppid).toBe(relayResult.pid);
+    }
   }, RELAY_TEST_TIMEOUT_IN_MILLISECONDS);
 
   async function readRelayRecord(logFilePath: string): Promise<RelayRecord> {
