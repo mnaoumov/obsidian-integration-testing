@@ -120,7 +120,9 @@ environmentOptions: {
 - **`isObsidianAppVisible`** (default `true`) — when `false`, the harness launches the owned instance with keep-alive Chromium flags and moves its window **off-screen** once Electron's remote bridge is up. Off-screen (not minimized) keeps the renderer fully live, so `setTimeout`, `requestAnimationFrame`, `:hover` and trusted keyboard/pointer input behave exactly as they would for a visible window — tests are unaffected. Set it explicitly to `false` in any automated run that should not show a window. Ignored when attaching: the harness never moves your own running Obsidian.
 
 :::note
-There is a brief (~1–2 s) flash while the window appears and is then moved off-screen. Obsidian's own process shows and focuses the window at launch, which the harness cannot prevent from outside. The persistent focus theft is eliminated, not the initial flash.
+Windows opened later in the same instance, such as a second vault or a popout, are hidden before they are shown.
+
+There is a brief (~1–2 s) flash while the first window appears and is then moved off-screen. Obsidian's own process shows and focuses the window at launch, which the harness cannot prevent from outside. The persistent focus theft is eliminated, not the initial flash.
 :::
 
 ## Attach to a running Obsidian
