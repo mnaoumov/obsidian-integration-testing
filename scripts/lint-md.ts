@@ -6,5 +6,5 @@ exitIfScriptDisabled();
 
 const [, , ...paths] = process.argv;
 
-// `docs/**` links are base-absolute and resolve only against the built site; `docs:build` checks those.
-await lint({ linkCheckExcludeGlobs: ['docs/**'], paths, shouldFix: false });
+// `docs/src/**` links are base-absolute and resolve only against the built site; `docs:build` checks those.
+await lint({ linkCheckExcludeGlobs: ['docs/src/**'], paths, shouldFix: false });
