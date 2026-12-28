@@ -5,12 +5,12 @@
  * {@link buildDemoVaultPopulate} seeding helper (Gap 2).
  *
  * The global setup (`enable-community-plugins-global-setup.ts`) seeds a throwaway demo vault holding three
- * inline dummy community plugins via `buildDemoVaultPopulate`, then runs
+ * inline stub community plugins via `buildDemoVaultPopulate`, then runs
  * `createSetup({ installPlugin: false, enableCommunityPlugins: [...] })`. This suite evals from a worker and
- * asserts every dummy plugin actually loaded — which happens only if the extra-enable loop in `coreSetup`
+ * asserts every stub plugin actually loaded — which happens only if the extra-enable loop in `coreSetup`
  * enabled each seeded plugin (not just the plugin-under-test, of which there is none here).
  *
- * It also asserts what the third dummy leaves behind. That one patches `app.plugins.loadPlugin` and
+ * It also asserts what the third stub leaves behind. That one patches `app.plugins.loadPlugin` and
  * `console.error` from its own `onload`, which is the window in which `enablePluginWithErrorCapture` holds
  * its own patches on the same two slots — so its patches survive only because that helper restores a slot
  * exclusively while the function it installed is still the one there. An unconditional restore puts back the

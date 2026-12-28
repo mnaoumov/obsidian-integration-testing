@@ -17,7 +17,7 @@ import { afterEach } from 'vitest';
 const FIXTURE_CLEANUP_HOOK_TIMEOUT_IN_MILLISECONDS = 60_000;
 
 afterEach(async () => {
-  // eslint-disable-next-line no-restricted-syntax -- Lazy on purpose: a static import would load the transport factory ahead of a test file's `vi.mock`.
+  // eslint-disable-next-line no-restricted-syntax -- Deferred on purpose: a static import would load the transport factory ahead of a test file's `vi.mock`.
   const { clearWorkerFixtures } = await import('../../src/namespace/fixture-cleanup.ts');
   await clearWorkerFixtures();
 }, FIXTURE_CLEANUP_HOOK_TIMEOUT_IN_MILLISECONDS);

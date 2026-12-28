@@ -249,7 +249,7 @@ async function buildPng(spec: ImageSpec): Promise<Uint8Array> {
  * @returns A {@link Promise} that resolves to the `sharp` module.
  */
 async function importSharpForTest(): Promise<typeof import('sharp')> {
-  // eslint-disable-next-line no-restricted-syntax -- Mirrors the lazy load in the module under test, where `sharp` is an optional peer.
+  // eslint-disable-next-line no-restricted-syntax -- Mirrors the deferred load in the module under test, where `sharp` is an optional peer.
   return import('sharp');
 }
 

@@ -476,7 +476,7 @@ export class AppiumTransport implements ObsidianTransport {
   private disposeInputChannelOnExit: (() => void) | null = null;
   /**
    * The host half of the trusted-input channel: a CDP connection to the WebView, independent of the
-   * Appium session, opened lazily on first evaluate and reused (see **L39**).
+   * Appium session, opened on demand on first evaluate and reused (see **L39**).
    */
   private inputChannel: null | WebViewCdpConnection = null;
 

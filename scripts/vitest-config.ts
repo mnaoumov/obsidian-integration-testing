@@ -39,7 +39,7 @@ const OWNED_ATTACH_TEST_FILE = 'src/desktop/owned-instance-worker-attach.integra
 const BARE_ATTACH_TEST_FILE = 'src/desktop/bare-instance-worker-attach.integration.test.ts';
 
 // The `enableCommunityPlugins` end-to-end suite runs in its own project: its global
-// setup seeds a demo vault with two dummy plugins (via `buildDemoVaultPopulate`) and
+// setup seeds a demo vault with two stub plugins (via `buildDemoVaultPopulate`) and
 // enables them through `createSetup({ enableCommunityPlugins })`, then the worker
 // asserts both loaded — so it needs its own global setup plus the per-worker resolvers.
 const ENABLE_COMMUNITY_PLUGINS_TEST_FILE = 'src/plugin/enable-community-plugins.integration.test.ts';

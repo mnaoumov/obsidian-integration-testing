@@ -17,7 +17,7 @@
  *
  * The two structural clauses are reproduced here so a bad value fails loudly at
  * the call site, naming the option, instead of booting a vault against the wrong
- * folder. The third — `HD`, a character blacklist minified past recovery — is
+ * folder. The third — `HD`, a character denylist minified past recovery — is
  * deliberately **not** guessed at: a stricter local copy would reject folder
  * names Obsidian accepts. Anything this validator lets through that Obsidian
  * then rejects is caught post-boot by the `app.vault.configDir` readback, which

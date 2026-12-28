@@ -1,7 +1,7 @@
 /**
  * @file
  *
- * Lazily loads `sharp`, the OPTIONAL peer dependency the image helpers need, and
+ * Loads on demand `sharp`, the OPTIONAL peer dependency the image helpers need, and
  * describes the slice of its surface they use.
  *
  * The load is deferred because a static import would drag `sharp`'s
@@ -163,7 +163,7 @@ export interface SharpTrimOptions {
  */
 export async function importSharp(caller: string): Promise<SharpFactory> {
   try {
-    // eslint-disable-next-line no-restricted-syntax -- `sharp` is an OPTIONAL peer, so it must be loaded lazily: a static import would drag its native binaries into every consumer of this package's index.
+    // eslint-disable-next-line no-restricted-syntax -- `sharp` is an OPTIONAL peer, so it must be loaded on demand: a static import would drag its native binaries into every consumer of this package's index.
     const sharpModule = await import('sharp');
     const factory: unknown = sharpModule.default;
     return factory as SharpFactory;

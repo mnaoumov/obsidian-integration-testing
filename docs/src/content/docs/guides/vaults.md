@@ -81,7 +81,7 @@ For large fixtures, write the files **before** Obsidian opens the vault, so its 
 
 ### Vitest
 
-Create your own `globalSetup` module with `createSetup({ populate })` and point the config at it. `populate` is a thunk, so a large fixture is built lazily, once, in the setup process:
+Create your own `globalSetup` module with `createSetup({ populate })` and point the config at it. `populate` is a thunk, so a large fixture is built on demand, once, in the setup process:
 
 ```ts
 // integration-global-setup.ts

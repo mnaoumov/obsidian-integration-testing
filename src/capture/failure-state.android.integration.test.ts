@@ -84,7 +84,7 @@ beforeAll(async () => {
     [`.obsidian/plugins/${PROBE_PLUGIN_ID}/main.js`]: PROBE_PLUGIN_MAIN,
     [`.obsidian/plugins/${PROBE_PLUGIN_ID}/manifest.json`]: JSON.stringify({
       author: 'obsidian-integration-testing',
-      description: 'Dummy plugin for the Android failure state dump.',
+      description: 'Stub plugin for the Android failure state dump.',
       id: PROBE_PLUGIN_ID,
       isDesktopOnly: false,
       minAppVersion: '1.0.0',

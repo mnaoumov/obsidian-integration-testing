@@ -1,7 +1,7 @@
 /**
  * @file
  *
- * Lazily loads the OPTIONAL peer dependencies the plugin coverage report needs — `acorn`, `ast-v8-to-istanbul`,
+ * Loads on demand the OPTIONAL peer dependencies the plugin coverage report needs — `acorn`, `ast-v8-to-istanbul`,
  * `istanbul-lib-coverage`, `istanbul-lib-report` and `istanbul-reports` — and describes the slice of each it uses.
  *
  * Loaded on demand for the reason `sharp` is: only a run that writes a coverage report needs them, and a project
@@ -111,7 +111,7 @@ interface ReportsModule {
  */
 export async function importCoverageLibraries(caller: string): Promise<CoverageLibraries> {
   try {
-    /* eslint-disable no-restricted-syntax -- OPTIONAL peers, loaded lazily: a static import would make every consumer of this package's index install them. */
+    /* eslint-disable no-restricted-syntax -- OPTIONAL peers, loaded on demand: a static import would make every consumer of this package's index install them. */
     const [acornModule, converterModule, coverageModule, reportModule, reportsModule] = await Promise.all([
       import('acorn'),
       import('ast-v8-to-istanbul'),
@@ -119,7 +119,7 @@ export async function importCoverageLibraries(caller: string): Promise<CoverageL
       import('istanbul-lib-report'),
       import('istanbul-reports')
     ]);
-    /* eslint-enable no-restricted-syntax -- End of the lazy imports. */
+    /* eslint-enable no-restricted-syntax -- End of the deferred imports. */
     const coverage = readDefaultExport(coverageModule) as CoverageModule;
     const report = readDefaultExport(reportModule) as ReportModule;
     const reports = readDefaultExport(reportsModule) as ReportsModule;
