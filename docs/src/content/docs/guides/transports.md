@@ -125,6 +125,32 @@ Windows opened later in the same instance, such as a second vault or a popout, a
 There is a brief (~1–2 s) flash while the first window appears and is then moved off-screen. Obsidian's own process shows and focuses the window at launch, which the harness cannot prevent from outside. The persistent focus theft is eliminated, not the initial flash.
 :::
 
+### Testing the real window state
+
+On Windows a hidden window gives the OS focus back to you, and the harness makes its page behave as focused and visible instead: `document.hasFocus()` stays `true` and `document.hidden` stays `false`, even after a test calls `BrowserWindow.hide()`. A test about a hidden or unfocused window turns that off for one callback with `withoutFocusEmulation`:
+
+```ts
+import { evalInObsidian, withoutFocusEmulation } from 'obsidian-integration-testing';
+
+const isHidden = await withoutFocusEmulation({
+  callback: async () =>
+    evalInObsidian({
+      async callback({ lib }) {
+        const browserWindow = window.electron.remote.getCurrentWindow();
+        browserWindow.hide();
+        try {
+          await lib.waitUntil({ message: 'the window reports itself hidden', predicate: () => document.hidden });
+          return document.hidden;
+        } finally {
+          browserWindow.showInactive();
+        }
+      }
+    })
+});
+```
+
+The page is back to focused when the callback returns or throws. Inside it the window has no OS focus, so do not rely on `document.hasFocus()` being `true`. Where the harness emulates nothing (a visible window, macOS, Linux, Android, an Obsidian you attached to), it only runs the callback. Test files that share one Obsidian must not run in parallel with it, because another worker keeps the page visible.
+
 ## Attach to a running Obsidian
 
 To attach to an already-running Obsidian instead of owning one, launch Obsidian with `--remote-debugging-port=<port>` and set `port` to that same port. The version-pinning options do not apply in attach mode.

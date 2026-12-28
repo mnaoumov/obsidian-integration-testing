@@ -173,6 +173,18 @@ export interface ObsidianTransport {
   readonly registerVault: (vaultPath: string) => Promise<void>;
 
   /**
+   * Turns the focus emulation of the window showing the given vault off or back on. While it is off, the page reports
+   * its window's real state in `document.hasFocus()` and `document.hidden`. The choice outlives a reconnect.
+   *
+   * Optional and platform-specific: implemented by {@link DesktopCdpTransport}, where it changes something only for a
+   * hidden harness-owned instance on Windows, and absent on {@link AppiumTransport}, which emulates nothing.
+   *
+   * @param params - Which window, and whether to emulate.
+   * @returns Whether the emulation was on before the call.
+   */
+  readonly setPageFocusEmulation?: (params: SetPageFocusEmulationParams) => Promise<boolean>;
+
+  /**
    * Pins the viewport of the window showing the given vault to a size and pixel ratio until it is cleared, or
    * clears it with
 ull.
@@ -246,6 +258,21 @@ export interface ScreencastRecording {
    * @returns The total count.
    */
   readonly totalFrameCount: () => number;
+}
+
+/**
+ * Parameters for {@link ObsidianTransport.setPageFocusEmulation}.
+ */
+export interface SetPageFocusEmulationParams {
+  /**
+   * The vault whose window to change.
+   */
+  readonly cwd: string;
+
+  /**
+   * Whether the page behaves as focused and visible whatever its window's real state is.
+   */
+  readonly isOn: boolean;
 }
 
 /**
