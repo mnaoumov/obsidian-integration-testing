@@ -42,6 +42,7 @@ import type {
 import type {
   ObsidianTransport,
   ScreencastRecording,
+  SetPageFocusEmulationParams,
   SetViewportOverrideParams,
   StartScreencastParams,
   TransportEvalOptions
@@ -506,6 +507,8 @@ export class DesktopCdpTransport implements ObsidianTransport {
   private electronCompatibility: ElectronCompatibility | undefined;
   private readonly isHarnessOwnedInstance: boolean;
   private readonly isObsidianAppVisible: boolean;
+  // Set once the workers own the page's focus emulation, see {@link handOverPageFocusEmulation}.
+  private isPageFocusEmulationHandedOver = false;
   private messageId = 0;
   private readonly ownedConfig: OwnedInstanceConfig | undefined;
   private ownedInstance: OwnedObsidianInstance | undefined;
@@ -554,6 +557,11 @@ export class DesktopCdpTransport implements ObsidianTransport {
   private readonly shouldDisableSandbox: boolean;
   private readonly shouldThrowOnSilentAsarFallback: boolean;
   private readonly shouldWarnOnCompatibilityIssues: boolean;
+  /**
+   * The vaults, normalized like {@link selfRegisteredVaultPaths}, whose page a test turned the focus emulation off for.
+   * A new socket asks for the emulation again, so it has to know.
+   */
+  private readonly vaultPathsWithoutPageFocusEmulation = new Set<string>();
   private readonly vaultReadyTimeoutInMilliseconds: number;
   /**
    * The viewport each vault's window is pinned to through {@link setViewportOverride}. A CDP override dies with
@@ -852,6 +860,25 @@ export class DesktopCdpTransport implements ObsidianTransport {
   }
 
   /**
+   * Ends this transport's focus emulation for good, once the workers that attach to its instance ask for their own.
+   *
+   * Chromium keeps `document.hidden` at `false` until every session that emulates the focus lets go, so while this
+   * process held it, no worker could end the emulation. Best-effort: a failure is logged, never thrown.
+   */
+  public async handOverPageFocusEmulation(): Promise<void> {
+    const wasEmulating = this.checkIsPageFocusEmulated(this.activeVaultPath ?? '');
+    this.isPageFocusEmulationHandedOver = true;
+    if (!wasEmulating || this.ws?.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    try {
+      await this.sendPageFocusEmulation(this.ws, false);
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not hand the page's focus emulation over to the workers (non-fatal): ${errorToString(error)}`);
+    }
+  }
+
+  /**
    * Verifies that the CDP endpoint is reachable and has Obsidian targets.
    *
    * If Obsidian is not running, attempts to auto-start it via URI protocol
@@ -910,6 +937,31 @@ export class DesktopCdpTransport implements ObsidianTransport {
     if (didOpenWindow) {
       this.selfRegisteredVaultPaths.add(normalizeVaultPathForComparison(vaultPath));
     }
+  }
+
+  /**
+   * Turns the focus emulation of the window showing the given vault off or back on. A no-op where nothing is emulated.
+   * See {@link ObsidianTransport.setPageFocusEmulation}.
+   *
+   * @param params - Which window, and whether to emulate.
+   * @returns Whether the emulation was on before the call.
+   * @throws Error if CDP refuses to change it.
+   */
+  // eslint-disable-next-line typescript-dev-toolkit/params-options-name-match -- Permanent: `SetPageFocusEmulationParams` is the bag of the `ObsidianTransport` member this implements.
+  public async setPageFocusEmulation(params: SetPageFocusEmulationParams): Promise<boolean> {
+    const { cwd, isOn } = params;
+    const vaultKey = normalizeVaultPathForComparison(cwd);
+    const wasOn = this.checkIsPageFocusEmulated(cwd);
+    if (isOn) {
+      this.vaultPathsWithoutPageFocusEmulation.delete(vaultKey);
+    }
+    if (this.checkIsPageFocusEmulated(cwd)) {
+      await this.sendPageFocusEmulation(await this.ensureConnection(cwd), isOn);
+    }
+    if (!isOn) {
+      this.vaultPathsWithoutPageFocusEmulation.add(vaultKey);
+    }
+    return wasOn;
   }
 
   /**
@@ -1272,6 +1324,19 @@ ull.
   }
 
   /**
+   * Whether this transport emulates the focus of the page showing the given vault.
+   *
+   * @param vaultPath - The vault.
+   * @returns `true` for a hidden instance on Windows, unless a test turned the emulation off or the workers own it.
+   */
+  private checkIsPageFocusEmulated(vaultPath: string): boolean {
+    return process.platform === 'win32'
+      && this.checkIsHiddenInstance()
+      && !this.isPageFocusEmulationHandedOver
+      && !this.vaultPathsWithoutPageFocusEmulation.has(normalizeVaultPathForComparison(vaultPath));
+  }
+
+  /**
    * Verifies the running app (asar) version matches the swapped-in pin, storing the
    * verdict on {@link getAsarFallback}. On a **silent fallback** (the installer ran
    * its own bundled asar instead of the pin) it throws {@link SilentAsarFallbackError}
@@ -1421,16 +1486,14 @@ ull.
    * each new one. Best-effort: a failure is logged, never thrown.
    *
    * @param ws - The connection to the vault's window.
+   * @param vaultPath - The vault the window shows.
    */
-  private async emulatePageFocus(ws: WebSocket): Promise<void> {
-    if (process.platform !== 'win32' || !this.checkIsHiddenInstance()) {
+  private async emulatePageFocus(ws: WebSocket, vaultPath: string): Promise<void> {
+    if (!this.checkIsPageFocusEmulated(vaultPath)) {
       return;
     }
     try {
-      const response = await this.sendCommand(ws, 'Emulation.setFocusEmulationEnabled', { enabled: true });
-      if (response.error) {
-        log(`[cdp-transport] The page refused the focus emulation (non-fatal): ${response.error.message}`);
-      }
+      await this.sendPageFocusEmulation(ws, true);
     } catch (error: unknown) {
       log(`[cdp-transport] Could not turn the page's focus emulation on (non-fatal): ${errorToString(error)}`);
     }
@@ -1480,7 +1543,7 @@ ull.
     const target = await this.findTargetForVault(vaultPath);
     this.ws = await this.connectToTarget(target);
     this.activeVaultPath = vaultPath;
-    await this.emulatePageFocus(this.ws);
+    await this.emulatePageFocus(this.ws, vaultPath);
     await this.hidePopouts(this.ws);
     const viewport = this.viewportOverrides.get(vaultPath);
     if (viewport) {
@@ -2464,6 +2527,20 @@ ull.
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });
+  }
+
+  /**
+   * Asks the page to emulate the focus, or to stop.
+   *
+   * @param ws - The connection to the vault's window.
+   * @param isOn - Whether to emulate.
+   * @throws Error if CDP refuses the command.
+   */
+  private async sendPageFocusEmulation(ws: WebSocket, isOn: boolean): Promise<void> {
+    const response = await this.sendCommand(ws, 'Emulation.setFocusEmulationEnabled', { enabled: isOn });
+    if (response.error) {
+      throw new Error(`CDP Emulation.setFocusEmulationEnabled failed: ${response.error.message}`);
+    }
   }
 
   /**

@@ -37,6 +37,7 @@ import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
 import { TemporaryVault } from '../vault/temporary-vault.ts';
 import { unregisterVault } from '../vault/vault-registry.ts';
 import { getTemporaryVault } from '../vitest/global-setup.ts';
+import { withoutFocusEmulation } from './page-focus.ts';
 
 const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 60_000;
 
@@ -47,6 +48,14 @@ interface HiddenWindowState {
   readonly hasPageFocus: boolean;
   readonly isFocusableOnWindows: boolean;
   readonly isOffscreen: boolean;
+}
+
+/**
+What the page says about its window.
+*/
+interface PageState {
+  readonly hasFocus: boolean;
+  readonly isHidden: boolean;
 }
 
 /**
@@ -160,6 +169,99 @@ describe('second registered vault routes to its own window', () => {
     // Never focusable, not even once: the window was hidden before Obsidian showed it.
     expect(state).toStrictEqual({ hasPageFocus: true, isFocusableOnWindows: false, isOffscreen: true });
   });
+});
+
+/*
+ * The global setup's process launched this instance, so its socket is the one a worker cannot reach: while that socket
+ * emulated the focus too, `document.hidden` stayed `false` whatever the worker did (L15).
+ */
+describe('the real window state from an attached worker', () => {
+  async function checkIsPageHiddenInHiddenWindow(): Promise<boolean> {
+    return evalInObsidian({
+      async callback(): Promise<boolean> {
+        const SETTLE_DELAY_IN_MILLISECONDS = 500;
+        const ownWindow = globalThis.electron.remote.getCurrentWindow();
+        ownWindow.hide();
+        try {
+          await sleep(SETTLE_DELAY_IN_MILLISECONDS);
+          return document.hidden;
+        } finally {
+          ownWindow.showInactive();
+        }
+      }
+    });
+  }
+
+  async function checkHasPageFocusBehindOtherWindow(): Promise<boolean> {
+    return evalInObsidian({
+      async callback(): Promise<boolean> {
+        const SETTLE_DELAY_IN_MILLISECONDS = 500;
+        const OFFSCREEN_GAP_IN_PIXELS = 200;
+        const otherWindow = new globalThis.electron.remote.BrowserWindow({
+          height: 100,
+          show: false,
+          width: 100,
+          x: window.screenX + window.outerWidth + OFFSCREEN_GAP_IN_PIXELS,
+          y: 0
+        });
+        try {
+          otherWindow.show();
+          otherWindow.focus();
+          await sleep(SETTLE_DELAY_IN_MILLISECONDS);
+          return document.hasFocus();
+        } finally {
+          otherWindow.destroy();
+        }
+      }
+    });
+  }
+
+  async function readPageState(): Promise<PageState> {
+    return evalInObsidian({
+      callback(): PageState {
+        return { hasFocus: document.hasFocus(), isHidden: document.hidden };
+      }
+    });
+  }
+
+  it('reports a hidden window as hidden, and only inside the callback', async () => {
+    expect(await withoutFocusEmulation({ callback: checkIsPageHiddenInHiddenWindow })).toBe(true);
+    if (process.platform !== 'win32') {
+      return;
+    }
+    expect(await checkIsPageHiddenInHiddenWindow()).toBe(false);
+    expect(await readPageState()).toStrictEqual({ hasFocus: true, isHidden: false });
+  });
+
+  it('reports the page unfocused while another window has the focus, and only inside the callback', async () => {
+    expect(await withoutFocusEmulation({ callback: checkHasPageFocusBehindOtherWindow })).toBe(false);
+    if (process.platform === 'win32') {
+      expect(await checkHasPageFocusBehindOtherWindow()).toBe(true);
+    }
+  });
+
+  it('stays off across a nested call and a visit to another vault, and comes back after a throw', async () => {
+    const otherVault = new TemporaryVault();
+    try {
+      await expect(withoutFocusEmulation({
+        async callback(): Promise<void> {
+          await withoutFocusEmulation({
+            async callback(): Promise<void> {
+              await otherVault.register();
+              await evalInObsidian({ callback: () => document.title, vaultPath: otherVault.path });
+            }
+          });
+          expect(await checkIsPageHiddenInHiddenWindow()).toBe(true);
+          throw new Error('thrown by the test');
+        }
+      })).rejects.toThrow('thrown by the test');
+    } finally {
+      await otherVault.dispose();
+    }
+    if (process.platform === 'win32') {
+      expect(await readPageState()).toStrictEqual({ hasFocus: true, isHidden: false });
+    }
+  }, REGISTRATION_TIMEOUT_IN_MILLISECONDS);
 });
 
 /*

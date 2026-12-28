@@ -591,7 +591,7 @@ export async function coreSetup(params?: CoreSetupOptions): Promise<CoreSetupRes
       transportOptions
     });
 
-    const result = activateSetupResult({ label, lock, temporaryVault, transport, transportOptions });
+    const result = await activateSetupResult({ label, lock, temporaryVault, transport, transportOptions });
     await recordPluginCoveragePlan({ outputDirectory: coverage.outputDirectory, projectRoot, result, shouldInstallPlugin });
     return result;
   } catch (error: unknown) {
@@ -704,12 +704,13 @@ export function resolveIntegrationTransportOptions(options?: ObsidianTransportOp
 }
 
 /**
- * Builds the setup result, records it as active with its lock, and arms the process cleanup handler.
+ * Builds the setup result, records it as active with its lock, arms the process cleanup handler, and leaves the page's
+ * focus emulation to the workers.
  *
  * @param params - What setup produced.
  * @returns The setup result.
  */
-function activateSetupResult(params: ActivateSetupResultParams): CoreSetupResult {
+async function activateSetupResult(params: ActivateSetupResultParams): Promise<CoreSetupResult> {
   const { label, lock, temporaryVault, transport, transportOptions } = params;
   const augmentedOptions = augmentTransportOptions(transportOptions, transport);
   const result: CoreSetupResult = { temporaryVault, transport, transportLabel: label, transportOptions: augmentedOptions ?? undefined };
@@ -718,6 +719,9 @@ function activateSetupResult(params: ActivateSetupResultParams): CoreSetupResult
     setupLocks.set(result, lock);
   }
   registerProcessCleanupHandler();
+  if (transport instanceof DesktopCdpTransport) {
+    await transport.handOverPageFocusEmulation();
+  }
   return result;
 }
 

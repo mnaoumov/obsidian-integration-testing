@@ -361,6 +361,8 @@ export type {
   PersistentProfileLock
 } from './desktop/owned-instance/persistent-profile.ts';
 export { PersistentProfileInUseError } from './desktop/owned-instance/persistent-profile.ts';
+export type { WithoutFocusEmulationParams } from './desktop/page-focus.ts';
+export { withoutFocusEmulation } from './desktop/page-focus.ts';
 export type {
   DesktopCdpTransportConfig,
   OwnedInstanceAsar,
@@ -616,6 +618,7 @@ export type {
   ConsoleCaptureHandle,
   ObsidianTransport,
   ScreencastRecording,
+  SetPageFocusEmulationParams,
   SetViewportOverrideParams,
   StartScreencastParams,
   TransportEvalOptions
