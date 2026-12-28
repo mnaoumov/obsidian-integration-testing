@@ -5,7 +5,7 @@
  * vault will actually read, not to a hardcoded `.obsidian`.
  *
  * The global setup (`scripts/test-setups/config-directory-override-global-setup.ts`) opens a harness-owned vault under
- * `.obsidian-desktop` and seeds a dummy community plugin through `buildDemoVaultPopulate`. This suite evals
+ * `.obsidian-desktop` and seeds a stub community plugin through `buildDemoVaultPopulate`. This suite evals
  * from a worker and asserts the override actually took **and** that the seeded plugin loaded — the second
  * assertion is the regression: before the fix the binaries were written under `.obsidian/`, a folder the
  * vault never opens, so the enable reported the generic "enabled but not loaded" with nothing naming a

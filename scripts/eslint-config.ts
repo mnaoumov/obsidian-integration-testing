@@ -540,7 +540,7 @@ function getNoRestrictedSyntaxRulesConfigs(): Linter.Config[] {
             selector: 'ImportSpecifier[local.name=/Mock/]:not([imported.name=/Mock/])'
           },
           {
-            message: 'Avoid dynamic import(). Use static imports instead. Only use dynamic imports for lazy/conditional loading.',
+            message: 'Avoid dynamic import(). Use static imports instead. Only use dynamic imports for deferred/conditional loading.',
             selector: 'ImportExpression'
           },
           {

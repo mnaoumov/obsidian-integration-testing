@@ -85,7 +85,7 @@ export interface CreateSetupOptions {
 
   /**
    * Returns files/folders to write into the vault before Obsidian opens it (see
-   * {@link CoreSetupOptions.populate}). A thunk so large fixtures are built lazily,
+   * {@link CoreSetupOptions.populate}). A thunk so large fixtures are built on demand,
    * once, in the setup process.
    *
    * May return a promise, so the map can be built by something that needs the network — notably

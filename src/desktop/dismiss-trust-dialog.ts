@@ -24,7 +24,7 @@
  *   Settings modal as a side effect.
  *
  * - We also write `enable-plugin-<appId>` to `"true"` directly. Plugins are
- *   loaded lazily by `evalWrapper` / `enablePluginWithErrorCapture` on the
+ *   loaded on demand by `evalWrapper` / `enablePluginWithErrorCapture` on the
  *   first eval that needs them, so we deliberately avoid calling
  *   `setEnable(true)` here — it would synchronously trigger plugin load,
  *   queuing every subsequent eval (including `destroyCurrentWindow`) behind

@@ -1210,7 +1210,7 @@ ull.
    * plugins of the folder that was asked for. Reading the live
    * `app.vault.configDir` back is the only way to tell the two apart, and it
    * covers every cause at once: a name Obsidian rejected (including its
-   * unrecoverable character blacklist, which `assertValidConfigDirectory` deliberately
+   * unrecoverable character denylist, which `assertValidConfigDirectory` deliberately
    * does not guess at), and a write that never reached the vault's renderer.
    *
    * A no-op when no override was requested.
@@ -2149,7 +2149,7 @@ ull.
    * Asks a persistent profile's instance to quit, and waits for it to exit,
    * before the hard kill.
    *
-   * Chromium writes `localStorage` to its LevelDB store lazily: the renderer
+   * Chromium writes `localStorage` to its LevelDB store with a delay: the renderer
    * batches its commits to the browser process, which writes them later still.
    * A `taskkill /F` seconds after a write drops it, so a value set in a run (a
    * Sync or Publish sign-in among them) was never read back by the next launch.

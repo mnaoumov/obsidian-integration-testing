@@ -47,7 +47,7 @@ function pluginFiles(id: string, body: string): Record<string, string> {
     [`.obsidian/plugins/${id}/main.js`]: `const { Plugin } = require('obsidian');\nclass P extends Plugin {\n${body}\n}\nmodule.exports = P; exports.default = P;\n`,
     [`.obsidian/plugins/${id}/manifest.json`]: JSON.stringify({
       author: 'obsidian-integration-testing',
-      description: `Dummy plugin ${id} for the plugin-lifecycle helpers.`,
+      description: `Stub plugin ${id} for the plugin-lifecycle helpers.`,
       id,
       isDesktopOnly: false,
       minAppVersion: '1.0.0',

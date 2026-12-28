@@ -4,7 +4,7 @@
  * Vitest global setup for the `configDirectory` override end-to-end regression test.
  *
  * Runs a harness-owned instance against a vault whose settings live in `.obsidian-desktop` rather than
- * `.obsidian`, with a dummy community plugin seeded through `buildDemoVaultPopulate`. Every pre-open write
+ * `.obsidian`, with a stub community plugin seeded through `buildDemoVaultPopulate`. Every pre-open write
  * the harness makes has to agree on that folder; until 2026-09-06 only the `app.json` write did, so the seeded
  * plugin landed in `.obsidian/` — a folder the vault never opens — and came back "enabled but not loaded"
  * with nothing naming a config folder.
@@ -30,7 +30,7 @@ import { buildDemoVaultPopulate } from '../../src/vault/demo-vault/demo-vault-po
 import { createSetup } from '../../src/vitest/global-setup.ts';
 
 /**
- * The dummy community-plugin id seeded into the demo vault and enabled via `enableCommunityPlugins`. Kept in
+ * The stub community-plugin id seeded into the demo vault and enabled via `enableCommunityPlugins`. Kept in
  * sync with the companion test's assertions.
  */
 export const OVERRIDE_PLUGIN_ID = 'config-directory-override-extra';
@@ -68,7 +68,7 @@ export async function teardown(): Promise<void> {
 
 /**
  * Builds the populate map (invoked once, during setup): materializes a throwaway demo vault holding one
- * inline dummy plugin, then composes it with {@link buildDemoVaultPopulate}.
+ * inline stub plugin, then composes it with {@link buildDemoVaultPopulate}.
  *
  * The map it returns names its destinations under `.obsidian/`, because that is the only folder a populate
  * map can know about. Redirecting them to the override is `coreSetup`'s job — which is the thing under test.
@@ -91,7 +91,7 @@ function buildDemoVaultPopulateForTest(): PopulateFilesParams {
     join(pluginDirectory, 'manifest.json'),
     JSON.stringify({
       author: 'obsidian-integration-testing',
-      description: `Dummy plugin ${OVERRIDE_PLUGIN_ID} for the configDirectory override regression test.`,
+      description: `Stub plugin ${OVERRIDE_PLUGIN_ID} for the configDirectory override regression test.`,
       id: OVERRIDE_PLUGIN_ID,
       isDesktopOnly: false,
       minAppVersion: '1.0.0',

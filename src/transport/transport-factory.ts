@@ -1028,7 +1028,7 @@ interface ResolveAndReportCompatibilityParams {
 
 /**
  * The slice of `webdriverio`'s surface the Appium factory calls, named so the
- * lazy load has a return type without a static import of the module itself.
+ * deferred load has a return type without a static import of the module itself.
  */
 interface WebdriverioModule {
   /**
@@ -3979,7 +3979,7 @@ function getSettledFailure(outcomes: readonly PromiseSettledResult<unknown>[]): 
  * Appium factory calls.
  */
 async function importWebdriverio(): Promise<WebdriverioModule> {
-  // eslint-disable-next-line no-restricted-syntax -- `webdriverio` is Appium-only, so it must be loaded lazily: a static import would drag the whole WebDriver stack into every consumer of this package's index, and `chalk` with it (see the doc comment).
+  // eslint-disable-next-line no-restricted-syntax -- `webdriverio` is Appium-only, so it must be loaded on demand: a static import would drag the whole WebDriver stack into every consumer of this package's index, and `chalk` with it (see the doc comment).
   return await import('webdriverio');
 }
 
