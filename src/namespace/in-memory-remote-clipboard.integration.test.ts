@@ -215,7 +215,7 @@ describe.for(CASES.filter(({ isEnabled }) => isEnabled))('useInMemoryClipboard a
         const { ClipboardItem: MainClipboardItem } = remote.require('electron');
         // Electron 44 and later have `ClipboardItem` in the main process, and Obsidian writes one made there.
         if (MainClipboardItem) {
-          const { Blob: MainBlob } = remote.require('buffer');
+          const { Blob: MainBlob } = remote.require('node:buffer');
           await remote.clipboard.write([new MainClipboardItem({ 'image/png': new MainBlob([image.toPNG()], { type: 'image/png' }) })]);
         } else {
           await remote.clipboard.writeImage(image);
