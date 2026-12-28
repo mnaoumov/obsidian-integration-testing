@@ -17,8 +17,9 @@ name: Collect Runtime Versions
 # installer, and 1.8.10 shipped 34.2.0 vs 34.5.2. metadata.json stores one flat
 # value, measured on Windows (the reference installer), and the other two
 # platforms exist so a divergence is REPORTED by the merge step instead of
-# silently lost. Since divergence is rare, the daily schedule runs Windows alone
-# and the full matrix runs weekly.
+# silently lost. The daily schedule runs the full matrix only when an installer is
+# not collected yet, and Windows alone (a no-op) otherwise. A weekly full matrix
+# would compare nothing: by then the daily Windows run has collected the release.
 #
 # Booting Electron needs a display (xvfb on Linux; the macOS/Windows runners have
 # a desktop session) and, on Linux CI, the Chromium sandbox disabled — hence
@@ -47,18 +48,25 @@ concurrency: # never overlap two collection runs — they would race on metadata
   cancel-in-progress: false
 
 jobs:
-  # Resolves which runners this run uses: Windows alone on the daily schedule,
-  # all three on the weekly slot and on manual dispatch.
+  # Resolves which runners this run uses: all three on manual dispatch and when an
+  # installer has no `runtimeVersions` yet, Windows alone otherwise.
   plan:
     runs-on: ubuntu-24.04
     outputs:
       runners: ${{ steps.pick.outputs.runners }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
       - name: Pick the runner set
         id: pick
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" != "1" ]; then
+          uncollected=$(jq '[.[] | select(.downloads.exe != null and .runtimeVersions == null)] | length' metadata.json)
+          echo "Installers not collected yet: $uncollected"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$uncollected" = "0" ]; then
             echo 'runners=["windows-latest"]' >> "$GITHUB_OUTPUT"
           else
             echo 'runners=["windows-latest","macos-latest","ubuntu-latest"]' >> "$GITHUB_OUTPUT"
@@ -138,8 +146,13 @@ jobs:
     env:
       HUSKY: '0'
     steps:
+      # The branch tip, not the commit that started the run: a re-run of a failed
+      # platform comes after the first attempt pushed its own metadata.json commit,
+      # and a commit on top of the older one would be rejected as non-fast-forward.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
