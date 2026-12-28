@@ -32,11 +32,14 @@ export const config: MarkdownlintCli2ConfigSchema = {
   ],
   // The `docs/` Astro + Starlight sub-project follows Starlight's frontmatter-driven conventions
   // (title in frontmatter, no body H1) and holds generated API markdown; it is validated by its own
-  // `astro build` plus the link check in `docs:build`, not by this repo's markdownlint.
+  // `astro build` plus the link check in `docs:build`, not by this repo's markdownlint. `docs/agents/`
+  // is no part of the site: it holds the rules `AGENTS.md` names, so it is linted.
   ignores: [
     'node_modules/**',
     '.git/**',
     'dist/**',
-    'docs/**'
+    'docs/dist/**',
+    'docs/public/**',
+    'docs/src/**'
   ]
 };
