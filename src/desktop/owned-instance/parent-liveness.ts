@@ -42,7 +42,7 @@
  * same loopback port. A harness that is alive is still listening, so the
  * reconnect succeeds and the new socket becomes the liveness token; only when
  * nothing answers after a few tries — what a dead harness actually looks like —
- * is the window destroyed. The leak the watchdog exists to prevent is still
+ * is the instance ended. The leak the watchdog exists to prevent is still
  * prevented, and the measured recovery is 11 ms.
  *
  * A reconnect rather than a check on the harness's process id, because it proves
@@ -58,11 +58,20 @@
  * connection is actually established. A watchdog that cannot reach the harness
  * leaves the instance running rather than killing a window the developer is
  * working in.
+ *
+ * It ends the whole app, not its own window. It is armed only in the window of
+ * the vault the instance was launched with, while an attached worker opens more
+ * vault windows in the same instance, and Obsidian quits only after its last
+ * window closes. Ending the app needs no watchdog in those windows and no port
+ * known to the workers. It is safe because the watchdog is armed only in an
+ * instance the harness launched, which nobody else uses.
  */
 
 import type { Server } from 'node:net';
 
 import { createServer } from 'node:net';
+
+import { RESOLVE_REMOTE_FUNCTION } from './hidden-window.ts';
 
 /**
  * A listening loopback server whose accepted connections act as liveness tokens
@@ -207,20 +216,28 @@ export function buildParentLivenessWatchdogExpression(port: number): string {
         return;
       }
       /* Refused several times: the harness really is gone. */
-      destroyWindow('parent-liveness watchdog: port ' + String(PORT) + ' refused ' + String(attempt)
-        + ' reconnects after the liveness socket closed, so the harness is taken to be gone; destroying the window');
+      endInstance('parent-liveness watchdog: port ' + String(PORT) + ' refused ' + String(attempt)
+        + ' reconnects after the liveness socket closed, so the harness is taken to be gone; ending the instance');
     });
   }
 
-  function destroyWindow(reason) {
+  function endInstance(reason) {
     var trail = state.quitTrail;
     if (trail && typeof trail.record === 'function') { trail.record(reason); }
+    try {
+      /* Closes every window of the instance, whoever opened it. This window alone may not be the last one. */
+      resolveRemote(window).app.exit(0);
+      return;
+    } catch (exitError) {
+      /* No bridge to the main process: ending this window is all that is left. */
+    }
     try {
       window.electronWindow.destroy();
     } catch (destroyError) {
       window.close();
     }
   }
+${RESOLVE_REMOTE_FUNCTION}
 })()`;
 }
 

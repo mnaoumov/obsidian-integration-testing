@@ -12,7 +12,7 @@
  * every way the page itself can end the window:
  *
  * 1. `window.close()`, from any caller in the page;
- * 2. the parent-liveness watchdog destroying the window (`parent-liveness.ts`
+ * 2. the parent-liveness watchdog ending the instance (`parent-liveness.ts`
  *    writes its own line, naming the failed probes);
  * 3. the page unloading at all (`beforeunload`), which a close from the main
  *    process, a reload or a navigation also passes through.
