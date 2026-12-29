@@ -4,8 +4,8 @@
  * Writes the vault-level Obsidian settings a **headless** run needs into a
  * harness-owned vault's `app.json`, before that vault is ever opened.
  *
- * All three keys here are defaults rather than knobs: they are what a run with no
- * user in front of it wants unconditionally, so no consumer has to know the
+ * The keys here are defaults rather than knobs: they are what a run with no
+ * user in front of it wants, so no consumer has to know the
  * internal exists. None is expressible through the transport options, and
  * none is something a plugin under test should have to set for itself.
  *
@@ -34,6 +34,13 @@
  *   `.nav-file-title`. Versions before 1.16.0 never read the key. The Android
  *   transport's vault marker carries the same key (see
  *   {@link VAULT_MARKER_CONFIG}).
+ * - **`trashOption: 'local'`** — Obsidian ships `'system'`, so
+ *   `FileManager.trashFile` sends a test's file to the recycle bin of the machine.
+ *   Every run fills the developer's bin, and where the bin does not work from the
+ *   session, the call blocks the renderer for good. `'local'` moves the file to the
+ *   vault's own `.trash`, which goes away with the vault. This key alone keeps a
+ *   value the vault already has: any of them runs on a healthy machine, so
+ *   one written on purpose is a choice.
  *
  * The write **merges** into any existing `app.json` — one carried in by
  * `populate`, or seeded by a demo vault — so unrelated config survives, and it
@@ -111,12 +118,14 @@ export async function ensureHeadlessVaultConfig(params: EnsureHeadlessVaultConfi
   appConfig['alwaysUpdateLinks'] = true;
   appConfig['mobileNativeInterface'] = VAULT_MARKER_CONFIG.mobileNativeInterface;
   appConfig['settingsPopoutWindow'] = false;
+  appConfig['trashOption'] ??= 'local';
 
   await mkdir(configDirectoryPath, { recursive: true });
   await writeFile(appJsonPath, JSON.stringify(appConfig, null, APP_JSON_INDENT));
   log(
     `[integration-setup:${label}] Wrote headless defaults to ${configDirectory}/${APP_JSON}`
       + ' (alwaysUpdateLinks: rename support; mobileNativeInterface off: menus and sidebars stay in the page;'
-      + ' settingsPopoutWindow off: settings stay in the driven window).'
+      + ' settingsPopoutWindow off: settings stay in the driven window;'
+      + ' trashOption local unless the vault sets it: a trashed file stays out of the system trash).'
   );
 }

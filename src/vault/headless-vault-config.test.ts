@@ -60,7 +60,7 @@ describe('ensureHeadlessVaultConfig', () => {
   it('writes the headless defaults into a vault that has no app.json yet', async () => {
     await ensureHeadlessVaultConfig({ label: LABEL, vaultPath: VAULT_PATH });
 
-    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false });
+    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false, trashOption: 'local' });
   });
 
   it('turns the settings popout OFF rather than merely writing the key', async () => {
@@ -87,8 +87,17 @@ describe('ensureHeadlessVaultConfig', () => {
       alwaysUpdateLinks: true,
       attachmentFolderPath: 'attachments',
       mobileNativeInterface: false,
-      settingsPopoutWindow: false
+      settingsPopoutWindow: false,
+      trashOption: 'local'
     });
+  });
+
+  it.each(['system', 'none', 'local'])('keeps the trashOption the vault already sets: %s', async (trashOption) => {
+    mockReadFile.mockResolvedValue(JSON.stringify({ trashOption }));
+
+    await ensureHeadlessVaultConfig({ label: LABEL, vaultPath: VAULT_PATH });
+
+    expect(readWrittenConfig()['trashOption']).toBe(trashOption);
   });
 
   it('overrides preferences carried in by populate, because the harness default is not a suggestion', async () => {
@@ -96,7 +105,7 @@ describe('ensureHeadlessVaultConfig', () => {
 
     await ensureHeadlessVaultConfig({ label: LABEL, vaultPath: VAULT_PATH });
 
-    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false });
+    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false, trashOption: 'local' });
   });
 
   it('starts from an empty config when the existing app.json is unreadable', async () => {
@@ -104,7 +113,7 @@ describe('ensureHeadlessVaultConfig', () => {
 
     await ensureHeadlessVaultConfig({ label: LABEL, vaultPath: VAULT_PATH });
 
-    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false });
+    expect(readWrittenConfig()).toEqual({ alwaysUpdateLinks: true, mobileNativeInterface: false, settingsPopoutWindow: false, trashOption: 'local' });
   });
 
   it('honours a configDirectory override, which the vault is the one reading', async () => {
