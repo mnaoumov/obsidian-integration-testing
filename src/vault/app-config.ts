@@ -6,8 +6,8 @@
  * default.
  *
  * `ensureHeadlessVaultConfig` writes `alwaysUpdateLinks: true`,
- * `mobileNativeInterface: false` and `settingsPopoutWindow: false` into every
- * vault the harness provisions, before that vault is ever opened, and none of
+ * `mobileNativeInterface: false`, `settingsPopoutWindow: false` and
+ * `trashOption: 'local'` into every vault the harness provisions, before that vault is ever opened, and none of
  * them is a knob a consumer configures — see
  * the project `AGENTS.md` (**L48**). That is right for almost every test, and
  * wrong for the few whose **subject is** what a default turns off, such as the

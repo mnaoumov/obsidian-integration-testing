@@ -239,7 +239,7 @@ Stopping Appium or the emulator, host process and port queries.
 
 Adopting a running emulator, snapshot flags.
 
-## L48. Headless vault defaults — three `app.json` keys the harness writes, and where the write has to land
+## L48. Headless vault defaults — four `app.json` keys the harness writes, and where the write has to land
 
 A default in the vault `app.json`, any write before a vault opens, `withAppConfig`.
 

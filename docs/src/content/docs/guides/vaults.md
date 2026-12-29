@@ -147,15 +147,16 @@ When wiring `TemporaryVault` yourself, without a framework global setup, call `v
 
 ## The Obsidian settings the harness writes
 
-The global setup writes three settings into its vault's `app.json` before Obsidian opens it, because no user is there to answer or see what Obsidian's own defaults do:
+The global setup writes four settings into its vault's `app.json` before Obsidian opens it, because no user is there to answer or see what Obsidian's own defaults do:
 
 | Setting | Value | What Obsidian's own default does |
 | --- | --- | --- |
 | `alwaysUpdateLinks` | `true` | A rename that touches links waits for an answer to a dialog. |
 | `mobileNativeInterface` | `false` | From Obsidian 1.16.0, a phone draws menus, notices and search fields outside the page, where a test cannot read or press them. |
 | `settingsPopoutWindow` | `false` | The settings open in a second window. |
+| `trashOption` | `'local'` | `app.fileManager.trashFile` sends the file to the system trash of the machine, and Obsidian freezes if that trash does not work. |
 
-They replace the values your own `app.json` in `populate` has for these keys. A test that needs another value sets it for its own length with `withAppConfig`, which puts the old one back:
+The first three replace the values your own `app.json` in `populate` has for these keys. `trashOption` is written only when your `app.json` does not have it. With `'local'`, a trashed file goes to the `.trash` folder of the vault. A test that needs another value sets it for its own length with `withAppConfig`, which puts the old one back:
 
 ```ts
 import { withAppConfig } from 'obsidian-integration-testing';
@@ -170,6 +171,8 @@ await withAppConfig({
 ```
 
 A vault you register yourself on Android gets `mobileNativeInterface: false` only when it has no `app.json` of its own. If you populate one, put the key in it.
+
+A vault you register yourself gets none of the other settings. If a test there trashes a file, put `"trashOption": "local"` in the `app.json` you populate.
 
 ## Seed a plugin's `demo-vault/`
 

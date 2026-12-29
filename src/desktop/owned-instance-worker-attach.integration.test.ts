@@ -23,6 +23,7 @@
 import type { FileSystemAdapter } from 'obsidian';
 
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   afterAll,
   beforeAll,
@@ -34,6 +35,7 @@ import {
 } from 'vitest';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
+import { withAppConfig } from '../vault/app-config.ts';
 import { TemporaryVault } from '../vault/temporary-vault.ts';
 import { unregisterVault } from '../vault/vault-registry.ts';
 import { getTemporaryVault } from '../vitest/global-setup.ts';
@@ -391,12 +393,13 @@ interface HeadlessDefaultsProbe {
  */
 
 describe('headless vault defaults in the global-setup-owned vault', () => {
-  it('writes both headless defaults into the vault the global setup provisioned', async () => {
+  it('writes the headless defaults into the vault the global setup provisioned', async () => {
     const config = await evalInObsidian({
       callback({ app }): Record<string, unknown> {
         return {
           alwaysUpdateLinks: app.vault.getConfig('alwaysUpdateLinks'),
-          settingsPopoutWindow: app.vault.getConfig('settingsPopoutWindow')
+          settingsPopoutWindow: app.vault.getConfig('settingsPopoutWindow'),
+          trashOption: app.vault.getConfig('trashOption')
         };
       }
     });
@@ -406,6 +409,59 @@ describe('headless vault defaults in the global-setup-owned vault', () => {
     // is the thing a `configDirectory` override used to break silently.
     expect(config['alwaysUpdateLinks']).toBe(true);
     expect(config['settingsPopoutWindow']).toBe(false);
+    expect(config['trashOption']).toBe('local');
+  });
+
+  it('moves a trashed file to the .trash folder of the vault, not to the system trash', async () => {
+    const FILE_NAME = 'trashed-locally.md';
+    await evalInObsidian({
+      async callback({ app, fileName }): Promise<void> {
+        const file = await app.vault.create(fileName, 'content');
+        await app.fileManager.trashFile(file);
+      },
+      input: { fileName: FILE_NAME }
+    });
+
+    const vaultPath = inject('temporaryVaultPath');
+    expect(existsSync(join(vaultPath, FILE_NAME))).toBe(false);
+    expect(existsSync(join(vaultPath, '.trash', FILE_NAME))).toBe(true);
+  });
+
+  it('asks for the system trash again inside withAppConfig, and stops after it', async () => {
+    const FILE_NAME = 'trashed-to-system.md';
+
+    // `trashSystem` is stubbed: the case proves which trash Obsidian asks for, and must not touch the
+    // recycle bin of the machine, which is what the default exists to avoid.
+    async function getSystemTrashPaths(): Promise<string[]> {
+      return await evalInObsidian({
+        async callback({ app, fileName }): Promise<string[]> {
+          const paths: string[] = [];
+          const adapter = app.vault.adapter;
+          const file = app.vault.getFileByPath(fileName) ?? await app.vault.create(fileName, 'content');
+          adapter.trashSystem = (path): Promise<boolean> => {
+            paths.push(path);
+            return Promise.resolve(true);
+          };
+          try {
+            await app.fileManager.trashFile(file);
+          } finally {
+            // The stub is an own property over the prototype's method, so a delete restores it.
+            Reflect.deleteProperty(adapter, 'trashSystem');
+          }
+          return paths;
+        },
+        input: { fileName: FILE_NAME }
+      });
+    }
+
+    const pathsInside = await withAppConfig({
+      callback: getSystemTrashPaths,
+      configKey: 'trashOption',
+      value: 'system'
+    });
+
+    expect(pathsInside).toEqual([FILE_NAME]);
+    expect(await getSystemTrashPaths()).toEqual([]);
   });
 
   it('keeps the settings modal in the driven window, so a screenshot of it is possible at all', async () => {
