@@ -588,6 +588,7 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
       rules: {
         'typescript-dev-toolkit/no-child-process-shell': 'error',
         'typescript-dev-toolkit/no-direct-dispose-call': 'error',
+        'typescript-dev-toolkit/no-jsdoc-tag-in-code': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
         'typescript-dev-toolkit/no-muted-prompt': 'error',
         'typescript-dev-toolkit/no-top-level-global': 'error',
@@ -618,6 +619,18 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
         'typescript-dev-toolkit/prefer-spread': 'error',
         'typescript-dev-toolkit/readonly-interface-members': 'error',
         'typescript-dev-toolkit/require-method-template': 'error'
+      }
+    },
+    {
+      /*
+       * Plain `node` runs the scripts and erases their types, so it refuses an enum, a parameter property or a
+       * namespace. A script's test runs under Vitest, which compiles it. The rule does not reach a `src/` file a
+       * script imports.
+       */
+      files: scriptFiles,
+      ignores: testFiles,
+      rules: {
+        'typescript-dev-toolkit/erasable-syntax-only': 'error'
       }
     },
     {
