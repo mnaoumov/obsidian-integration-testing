@@ -10,6 +10,7 @@ import {
   vi
 } from 'vitest';
 
+import type { RunAdbParams } from '../adb/adb.ts';
 import type { AppReadyAfterWindowRecoveryProbe } from '../app-ready-after-window-recovery.ts';
 import type { StartupProbeResult } from '../app-startup-progress.ts';
 import type { SystemServerIdentity } from '../framework-readiness.ts';
@@ -49,6 +50,13 @@ const mockExec = vi.hoisted(() => vi.fn<(command: string | string[], options?: R
 
 vi.mock('../../process/exec.ts', () => ({
   exec: mockExec
+}));
+
+const mockRunAdbText = vi.hoisted(() => vi.fn<(params: RunAdbParams) => Promise<string>>().mockResolvedValue(''));
+
+vi.mock('../adb/adb.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../adb/adb.ts')>()),
+  runAdbText: mockRunAdbText
 }));
 
 interface FakeStats {
@@ -1150,17 +1158,18 @@ describe('AppiumTransport when the Android framework fails', () => {
    */
   function answerDevice(answers: DeviceAnswers): void {
     let probeIndex = 0;
-    mockExec.mockReset().mockImplementation(async (command) => {
+    mockExec.mockReset().mockResolvedValue('');
+    mockRunAdbText.mockReset().mockImplementation(async ({ commandArguments }) => {
       await noopAsync();
-      if (command.includes(buildFrameworkProbeScript())) {
+      if (commandArguments.includes(buildFrameworkProbeScript())) {
         const answer = answers.probes[Math.min(probeIndex, answers.probes.length - 1)];
         probeIndex++;
         return answer ?? '';
       }
-      if (command.includes(ACTIVITY_MANAGER_PROBE_SCRIPT)) {
+      if (commandArguments.includes(ACTIVITY_MANAGER_PROBE_SCRIPT)) {
         return answers.activityManager ?? 'ACTIVITY MANAGER LRU PROCESSES';
       }
-      return command.includes(SYSTEM_SERVER_DEATH_QUERY) ? DEATH_LINE : '';
+      return commandArguments.includes(SYSTEM_SERVER_DEATH_QUERY) ? DEATH_LINE : '';
     });
   }
 

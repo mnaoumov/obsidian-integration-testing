@@ -71,7 +71,7 @@ const ACTIVITY_MANAGER_TIMEOUT_IN_SECONDS = 5;
  * `dumpsys activity lru` takes ActivityManager's own lock, which is the one the watchdog kills `system_server` for.
  * `service check` cannot see it: a blocked service is still registered.
  */
-export const ACTIVITY_MANAGER_PROBE_SCRIPT = `dumpsys -t ${String(ACTIVITY_MANAGER_TIMEOUT_IN_SECONDS)} activity lru`;
+export const ACTIVITY_MANAGER_PROBE_SCRIPT = `dumpsys -t ${String(ACTIVITY_MANAGER_TIMEOUT_IN_SECONDS)} activity lru 2>&1; true`;
 
 /**
  * The device shell script that prints the newest log line saying why `system_server` died.

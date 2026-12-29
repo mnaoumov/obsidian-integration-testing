@@ -90,6 +90,7 @@ import { log } from '../../log.ts';
 import { exec } from '../../process/exec.ts';
 import { TEMP_VAULT_DIR_PREFIX } from '../../setup/leftover-cleanup.ts';
 import { VAULT_MARKER_CONFIG } from '../../vault/headless-vault-config.ts';
+import { runAdbText } from '../adb/adb.ts';
 import {
   buildAndroidWriteLossReport,
   drainAndroidWriteLossRewrites,
@@ -1676,14 +1677,17 @@ export class AppiumTransport implements ObsidianTransport {
   /**
    * Runs a read-only shell script on the device, for a diagnosis.
    *
+   * Not through `exec`: outside Windows that hands the line to the host's shell, which expands the script's
+   * `$(getprop ...)` before `adb` sees it (AGENTS.md L112).
+   *
    * @param script - The script.
    * @returns What it printed, or `''` when the device did not answer.
    */
   private async queryDevice(script: string): Promise<string> {
     try {
-      return await exec(['adb', '-s', this.deviceId, 'shell', script], {
-        isQuiet: true,
-        shouldIgnoreExitCode: true,
+      return await runAdbText({
+        commandArguments: ['shell', script],
+        deviceId: this.deviceId,
         timeoutInMilliseconds: FRAMEWORK_PROBE_TIMEOUT_IN_MILLISECONDS
       });
     } catch (error: unknown) {

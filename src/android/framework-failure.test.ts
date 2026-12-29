@@ -26,7 +26,7 @@ function createRestartedFailure(logLine: null | string): FrameworkFailure {
 
 describe('device scripts', () => {
   it('should ask ActivityManager with a timeout of its own', () => {
-    expect(ACTIVITY_MANAGER_PROBE_SCRIPT).toBe('dumpsys -t 5 activity lru');
+    expect(ACTIVITY_MANAGER_PROBE_SCRIPT).toBe('dumpsys -t 5 activity lru 2>&1; true');
   });
 
   it('should filter the death line on the device', () => {
