@@ -17,6 +17,9 @@ import {
 } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+// The child run outran 20 s on a loaded machine (measured 2026-12-28: up to 22.9 s).
+const CHILD_RUN_TIMEOUT_IN_MILLISECONDS = 120_000;
+const TEST_TIMEOUT_IN_MILLISECONDS = CHILD_RUN_TIMEOUT_IN_MILLISECONDS + 30_000;
 
 interface FixtureResult {
   readonly error: Error | null;
@@ -77,7 +80,7 @@ it('receives the source-mapped missing-plugin diagnostic', () => {
     const result = await new Promise<FixtureResult>((resolve) => {
       execFile(process.execPath, [join(ROOT, 'node_modules/vitest/vitest.mjs'), 'run', '--reporter=default'], {
         cwd: fixture,
-        timeout: 20_000,
+        timeout: CHILD_RUN_TIMEOUT_IN_MILLISECONDS,
         windowsHide: true
       }, (error, stdout, stderr) => {
         resolve({ error, output: stdout + stderr });
@@ -89,4 +92,4 @@ it('receives the source-mapped missing-plugin diagnostic', () => {
     unlinkSync(join(fixture, 'node_modules'));
     rmSync(fixture, { force: true, recursive: true });
   }
-});
+}, TEST_TIMEOUT_IN_MILLISECONDS);

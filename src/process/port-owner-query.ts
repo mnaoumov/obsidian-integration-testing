@@ -71,6 +71,13 @@ export interface ParsePortOwnerPidsParams {
   readonly port: number;
 }
 
+/**
+ * How long a port-owner query may run. A killed query names no owner, so a teardown then leaves the process on the
+ * port running; the budget is therefore sized for a loaded machine, where `netstat -ano` was still running after
+ * 7.2 s (measured 2026-12-28).
+ */
+export const PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS = 30_000;
+
 // A busy host's whole `netstat -ano` table runs to a few hundred KB; 8 MiB is the budget the factory already gave it.
 const PORT_OWNER_QUERY_MAX_BUFFER_IN_BYTES = 8_388_608;
 

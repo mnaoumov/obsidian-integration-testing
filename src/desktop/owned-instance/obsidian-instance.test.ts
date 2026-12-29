@@ -17,7 +17,8 @@ import {
 
 vi.mock('../../process/port-owner-query.ts', () => ({
   listPortOwnerPids: vi.fn(),
-  listPortOwnerPidsSync: vi.fn()
+  listPortOwnerPidsSync: vi.fn(),
+  PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS: 30_000
 }));
 vi.mock('../../process/process-liveness.ts', () => ({ checkIsProcessAlive: vi.fn() }));
 
