@@ -109,6 +109,10 @@ export interface ExecSimpleOptions extends ExecOption {
 /**
  * Executes a command.
  *
+ * An array starts its first element as a program directly, on every platform: no shell sees the arguments, so
+ * `$(...)`, `$NAME`, globs and `;` reach the program as written. A string goes through the platform's shell. Pass a
+ * string when the command needs one: a pipe, a glob, or a Windows `.cmd` shim such as `npx`.
+ *
  * @param command - The command to execute. It can be a string or an array of strings.
  * @param options - The options for the execution.
  * @returns A {@link Promise} that resolves with the output of the command.
@@ -117,6 +121,10 @@ export async function exec(command: CommandPart[] | string, options?: ExecSimple
 /**
  * Executes a command.
  *
+ * An array starts its first element as a program directly, on every platform: no shell sees the arguments, so
+ * `$(...)`, `$NAME`, globs and `;` reach the program as written. A string goes through the platform's shell. Pass a
+ * string when the command needs one: a pipe, a glob, or a Windows `.cmd` shim such as `npx`.
+ *
  * @param command - The command to execute. It can be a string or an array of strings.
  * @param options - The options for the execution.
  * @returns A {@link Promise} that resolves with ExecResult object.
@@ -124,6 +132,10 @@ export async function exec(command: CommandPart[] | string, options?: ExecSimple
 export function exec(command: CommandPart[] | string, options: ExecDetailedOptions): Promise<ExecResult>;
 /**
  * Executes a command.
+ *
+ * An array starts its first element as a program directly, on every platform: no shell sees the arguments, so
+ * `$(...)`, `$NAME`, globs and `;` reach the program as written. A string goes through the platform's shell. Pass a
+ * string when the command needs one: a pipe, a glob, or a Windows `.cmd` shim such as `npx`.
  *
  * @param command - The command to execute. It can be a string or an array of strings.
  * @param options - The options for the execution.
@@ -163,8 +175,8 @@ export function exec(command: CommandPart[] | string, options: ExecOption = {}):
  *
  * @param command - The command string.
  * @param options - The exec options.
- * @param rawArguments - The original argument array (if available), used by the
- *   direct-spawn fallback on Windows when the command contains newlines.
+ * @param rawArguments - The original argument array (if available), which is spawned
+ *   directly, without a shell.
  * @returns A Promise resolving to the result.
  */
 function execString(command: string, options: ExecOption = {}, rawArguments?: string[]): Promise<ExecResult | string> {
@@ -178,7 +190,7 @@ function execString(command: string, options: ExecOption = {}, rawArguments?: st
   } = options;
 
   return new Promise((resolve, reject) => {
-    const child = spawnViaShell(command, cwd, rawArguments);
+    const child = spawnCommand(command, cwd, rawArguments);
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 
     if (timeoutInMilliseconds !== undefined) {
@@ -191,8 +203,15 @@ function execString(command: string, options: ExecOption = {}, rawArguments?: st
     let stdout = '';
     let stderr = '';
 
-    child.stdin.write(stdin);
-    child.stdin.end();
+    // A child that exits before reading its stdin closes the pipe, and the pending write then fails. With no listener that
+    // error is unhandled and ends this process. The child not wanting its input is no failure: its exit code decides.
+    child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== undefined && CLOSED_PIPE_ERROR_CODES.has(error.code)) {
+        return;
+      }
+      reject(error);
+    });
+    child.stdin.end(stdin);
 
     child.stdout.on('data', (data: Buffer) => {
       if (!quiet) {
@@ -267,6 +286,11 @@ const CHILD_ENV = {
 };
 
 /**
+ * The codes of a write to a pipe whose reader is gone: `EPIPE` on POSIX, `EOF` on Windows.
+ */
+const CLOSED_PIPE_ERROR_CODES: ReadonlySet<string> = new Set(['EOF', 'EPIPE']);
+
+/**
  * Matches `cmd.exe` metacharacters that must be `^`-escaped.
  */
 const CMD_META_RE = /[()%!^"<>&|]/g;
@@ -330,17 +354,17 @@ function commandEscapeCommandLine(commandLine: string): string {
 /**
  * Executes batched commands sequentially and concatenates stdout.
  *
- * @param baseCommand - The base command without batched commandArguments.
+ * @param staticArguments - The command arguments that every batch starts with.
  * @param batches - The batches of commandArguments.
  * @param options - The exec options.
  * @returns A Promise resolving to the concatenated result.
  */
-async function executeBatches(baseCommand: string, batches: string[][], options: ExecOption): Promise<ExecResult | string> {
+async function executeBatches(staticArguments: string[], batches: string[][], options: ExecOption): Promise<ExecResult | string> {
   const results: string[] = [];
 
   for (const batch of batches) {
-    const batchCommand = `${baseCommand} ${batch.join(' ')}`;
-    const result = await execString(batchCommand, options);
+    const batchArguments = [...staticArguments, ...batch];
+    const result = await execString(toCommandLine(batchArguments), options, batchArguments);
     if (typeof result === 'string') {
       results.push(result);
     }
@@ -389,16 +413,17 @@ function handleBatchedCommand(parts: CommandPart[], options: ExecOption): null |
   const baseCommand = toCommandLine(staticParts);
   const maxCommandLength = getMaxCommandLength();
 
-  const fullCommand = `${baseCommand} ${execArgument.batchedArguments.join(' ')}`;
+  const fullArguments = [...staticParts, ...execArgument.batchedArguments];
+  const fullCommand = toCommandLine(fullArguments);
   if (fullCommand.length <= maxCommandLength) {
-    return execString(fullCommand, options);
+    return execString(fullCommand, options, fullArguments);
   }
 
   const batches: string[][] = [];
   let currentBatch: string[] = [];
 
   for (const argument of execArgument.batchedArguments) {
-    const tentative = `${baseCommand} ${[...currentBatch, argument].join(' ')}`;
+    const tentative = toCommandLine([...staticParts, ...currentBatch, argument]);
     if (tentative.length > maxCommandLength) {
       if (currentBatch.length === 0) {
         return Promise.reject(
@@ -419,7 +444,7 @@ function handleBatchedCommand(parts: CommandPart[], options: ExecOption): null |
     batches.push(currentBatch);
   }
 
-  return executeBatches(baseCommand, batches, options);
+  return executeBatches(staticParts, batches, options);
 }
 
 /**
@@ -433,28 +458,22 @@ function isExecArgument(part: CommandPart): part is ExecArgument {
 }
 
 /**
- * Spawns a child process via the appropriate shell.
+ * Spawns a child process: an argument array directly, a command string via the platform's shell.
  *
- * On Windows, when the raw commandArguments array is available, spawns the process
- * directly without any shell — passing commandArguments via `CreateProcess`, which
- * avoids all `cmd.exe` quoting/escaping issues (nested quotes, metacharacters,
- * newlines in commandArguments, etc.).
- *
- * On Windows (cmd.exe path), applies `^`-escaping for cmd metacharacters.
+ * The array never meets a shell, so nothing expands or re-splits its arguments. A command string on Windows gets
+ * `^`-escaping for the `cmd.exe` metacharacters.
  *
  * @param command - The command string to execute.
  * @param cwd - The working directory.
  * @param rawArguments - The original argument array (if available).
  * @returns The spawned child process.
  */
-function spawnViaShell(command: string, cwd: string, rawArguments?: string[]): ChildProcessWithoutNullStreams {
-  if (process.platform === 'win32' && rawArguments) {
+function spawnCommand(command: string, cwd: string, rawArguments?: string[]): ChildProcessWithoutNullStreams {
+  if (rawArguments) {
     const [program, ...commandArguments] = rawArguments;
-    /* v8 ignore start -- Always truthy; rawArguments comes from the array path which has at least one element. */
     if (!program) {
       throw new Error('Command array must not be empty');
     }
-    /* v8 ignore stop */
     return spawn(program, commandArguments, {
       cwd,
       env: CHILD_ENV,
