@@ -146,9 +146,9 @@ describe('exec', () => {
     }
   });
 
-  it('should spawn directly without shell when command is an array on Windows', async () => {
+  it.each(['darwin', 'linux', 'win32'])('should spawn directly without shell when command is an array on %s', async (platform) => {
     const originalPlatform = process.platform;
-    Object.defineProperty(process, 'platform', { value: 'win32' });
+    Object.defineProperty(process, 'platform', { value: platform });
     try {
       const child = createMockChild();
       mockSpawn.mockReturnValue(child);
@@ -158,10 +158,25 @@ describe('exec', () => {
       child.emit('close', 0, null);
       const result = await promise;
       expect(result).toBe('line1\nline2');
-      expect(mockSpawn).toHaveBeenCalledWith('echo', ['line1\nline2'], expect.objectContaining({ stdio: 'pipe' }));
+      expect(mockSpawn).toHaveBeenCalledWith('echo', ['line1\nline2'], expect.not.objectContaining({ shell: true }));
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform });
     }
+  });
+
+  it('should spawn a string command through the shell', async () => {
+    const child = createMockChild();
+    mockSpawn.mockReturnValue(child);
+    const promise = exec('first | second', { isQuiet: true });
+    child.stdout.end('');
+    child.stderr.end('');
+    child.emit('close', 0, null);
+    await promise;
+    expect(mockSpawn).toHaveBeenCalledWith(expect.stringContaining('first'), [], expect.objectContaining({ shell: true }));
+  });
+
+  it('should reject an empty command array', async () => {
+    await expect(exec([])).rejects.toThrow('Command array must not be empty');
   });
 
   it('should throw when command has newlines but no raw input on Windows', async () => {
@@ -192,13 +207,7 @@ describe('exec', () => {
     child.emit('close', 0, null);
 
     await expect(promise).resolves.toBe('a b c');
-    const firstCall = mockSpawn.mock.calls[0];
-    assertNonNullable(firstCall);
-    const calledCommand = firstCall[0] as string;
-    expect(calledCommand).toContain('echo');
-    expect(calledCommand).toContain('a');
-    expect(calledCommand).toContain('b');
-    expect(calledCommand).toContain('c');
+    expect(mockSpawn).toHaveBeenCalledWith('echo', ['a', 'b', 'c'], expect.not.objectContaining({ shell: true }));
   });
 
   it('should split ExecArgument into batches when total exceeds limit', async () => {
@@ -224,6 +233,8 @@ describe('exec', () => {
       const result = await exec(['echo', { batchedArguments: [longArgument, longArgument, longArgument] }], { isQuiet: true });
 
       expect(mockSpawn).toHaveBeenCalledTimes(2);
+      expect(mockSpawn).toHaveBeenNthCalledWith(1, 'echo', [longArgument, longArgument], expect.not.objectContaining({ shell: true }));
+      expect(mockSpawn).toHaveBeenNthCalledWith(2, 'echo', [longArgument], expect.not.objectContaining({ shell: true }));
       expect(result).toContain('out');
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform });
@@ -433,6 +444,31 @@ describe('exec', () => {
 
     await promise;
     expect(Buffer.concat(chunks).toString()).toBe('input data');
+  });
+
+  it.each(['EPIPE', 'EOF'])('should ignore %s on stdin when the child exits before reading it', async (code) => {
+    const child = createMockChild();
+    mockSpawn.mockReturnValue(child);
+
+    const promise = exec('echo hi', { isQuiet: true, stdin: 'input data' });
+
+    child.stdin.emit('error', Object.assign(new Error(`write ${code}`), { code }));
+    child.stdout.push(null);
+    child.stderr.push(null);
+    child.emit('close', 0, null);
+
+    await expect(promise).resolves.toBe('');
+  });
+
+  it.each([{ code: 'EIO' }, {}])('should reject on any other stdin error: %j', async (properties) => {
+    const child = createMockChild();
+    mockSpawn.mockReturnValue(child);
+
+    const promise = exec('cat', { isQuiet: true, stdin: 'input data' });
+
+    child.stdin.emit('error', Object.assign(new Error('write failed'), properties));
+
+    await expect(promise).rejects.toThrow('write failed');
   });
 
   it('should write to process stdout and stderr when not quiet', async () => {
