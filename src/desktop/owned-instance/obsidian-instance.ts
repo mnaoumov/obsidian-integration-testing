@@ -14,8 +14,9 @@
  * machine-global per user, and so logs `CLI server error: ... EADDRINUSE` when
  * anything else — normally the developer's own Obsidian — got there first. That
  * line is expected on every such run, not a sign of two runs contending, and
- * nothing the harness does goes through the pipe. AGENTS.md L59 has the
- * measurement.
+ * nothing the harness does goes through the pipe. When the pipe was free, the
+ * instance gets it, and the transport makes it give the pipe up again
+ * (`cli-pipe.ts`). AGENTS.md L59 has the measurements.
  */
 
 /* v8 ignore start -- Integration-time process management covered by integration tests, not unit tests. */

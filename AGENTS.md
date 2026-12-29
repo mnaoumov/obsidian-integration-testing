@@ -285,7 +285,7 @@ CDP command dispatch and socket listeners.
 
 ## L59. The isolation covers the user-data dir and the CDP port, not Obsidian's CLI pipe — and that `EADDRINUSE` is a constant, not a contention signal
 
-`EADDRINUSE` on the `obsidian-cli` pipe.
+`EADDRINUSE` on the `obsidian-cli` pipe, an owned instance that takes the CLI from the developer's Obsidian, `cli-pipe.ts`.
 
 ## L60. The ESLint config is a hand copy of `@mnaoumov/typescript-dev-toolkit`'s shared config, and every deliberate difference is recorded in `eslint-config-divergences.json`
 

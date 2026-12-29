@@ -32,7 +32,7 @@ export default defineConfig({
 
 ### The `CLI server error` line at boot is expected
 
-An owned instance prints this once on startup, on every run:
+An owned instance prints this once on startup whenever another Obsidian already serves the command line:
 
 ```text
 [obsidian-instance:stderr] CLI server error: Error: listen EADDRINUSE: address already in use \\.\pipe\obsidian-cli-<username>
@@ -40,7 +40,12 @@ An owned instance prints this once on startup, on every run:
 
 Obsidian serves its command-line interface on a named pipe (`\\.\pipe\obsidian-cli-<username>` on Windows, `$XDG_RUNTIME_DIR/.obsidian-cli.sock` elsewhere) whose name depends only on the user, not on the user-data dir. The owned instance always wins its own single-instance lock, so it always tries to serve that pipe — and whatever started first, normally your everyday Obsidian, already holds it.
 
-Losing it costs the run nothing: Obsidian logs the failure and carries on, the harness never issues CLI commands, and every test talks `CDP`. Nothing needs configuring and the line is safe to ignore. It is **not** a symptom of two test runs colliding — a single run with nothing else going on prints it too.
+Losing it costs the run nothing: Obsidian logs the failure and carries on, the harness never issues CLI commands, and every test talks `CDP`. Nothing needs configuring and the line is safe to ignore. It is **not** a symptom of two test runs colliding — a single run beside your everyday Obsidian prints it too.
+
+When no other Obsidian is running, the owned instance does get the pipe. The harness closes it again as soon as the instance answers, so your own Obsidian can serve the CLI when you start it. Two limits remain:
+
+- The instance holds the pipe for the first moments of its launch, usually about two seconds. An Obsidian you start in that time has no CLI until you restart it.
+- On Linux and macOS, Obsidian replaces an existing CLI socket when it starts. An owned instance therefore takes the CLI from an Obsidian that is already running, and that Obsidian needs a restart to serve the CLI again.
 
 ## Pin an Obsidian version
 

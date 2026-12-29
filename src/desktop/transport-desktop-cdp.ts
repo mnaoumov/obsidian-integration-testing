@@ -107,6 +107,7 @@ import { SilentAsarFallbackError } from './compatibility/silent-asar-fallback-er
 import { ConfigDirectoryFallbackError } from './config-directory-fallback-error.ts';
 import { DISMISS_TRUST_DIALOG_EXPR } from './dismiss-trust-dialog.ts';
 import { buildMobileLayoutOverridePayload } from './mobile-layout-options.ts';
+import { buildReleaseCliPipeExpression } from './owned-instance/cli-pipe.ts';
 import { DETERMINISTIC_RASTER_LAUNCH_FLAGS } from './owned-instance/deterministic-raster.ts';
 import {
   describeFirstFrameWait,
@@ -477,6 +478,9 @@ const STARTER_SCREEN_POLL_INTERVAL_IN_MILLISECONDS = 250;
 const OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS = 20_000;
 const OWNED_WINDOW_HIDE_POLL_INTERVAL_IN_MILLISECONDS = 250;
 
+// One look at the owned instance's CLI pipe. Short, because a page that never answers must not eat the boot's readiness budget.
+const CLI_PIPE_LOOK_TIMEOUT_IN_MILLISECONDS = 2000;
+
 // A persistent profile's instance is asked to quit before the hard kill, so Chromium writes its storage to disk; this bounds the wait for it to exit.
 // One quit took 15.0 s under bulk load (2026-11-05), so the budget has twice that.
 const PERSISTENT_PROFILE_QUIT_TIMEOUT_IN_MILLISECONDS = 30_000;
@@ -505,6 +509,8 @@ export class DesktopCdpTransport implements ObsidianTransport {
   private readonly configDirectory: string | undefined;
   private readonly deadBootGraceInMilliseconds: number;
   private electronCompatibility: ElectronCompatibility | undefined;
+  // Set once the owned instance answered about the CLI pipe, see {@link releaseOwnedCliPipe}.
+  private isCliPipeSettled = false;
   private readonly isHarnessOwnedInstance: boolean;
   private readonly isObsidianAppVisible: boolean;
   // Set once the workers own the page's focus emulation, see {@link handOverPageFocusEmulation}.
@@ -2077,6 +2083,7 @@ ull.
       let isReady = false;
       let lastReadinessError: unknown;
       while (Date.now() < deadline) {
+        await this.releaseOwnedCliPipe();
         try {
           await this.findTargetForVault(vaultPath);
           await this.waitForLayoutReady(vaultPath, deadline);
@@ -2356,6 +2363,8 @@ ull.
       if (shouldHideObsidianApp(this.isObsidianAppVisible)) {
         await this.moveOwnedWindowOffscreen();
       }
+      this.isCliPipeSettled = false;
+      await this.releaseOwnedCliPipe();
 
       try {
         if (!shouldAutoOpenVault) {
@@ -2366,6 +2375,9 @@ ull.
         await this.waitForOwnedVaultReady(vaultPath);
         if (shouldHideObsidianApp(this.isObsidianAppVisible)) {
           await this.ensureOwnedWindowOffscreen(vaultPath);
+        }
+        if (!await this.releaseOwnedCliPipe()) {
+          log('[cdp-transport] Could not check whether the owned instance holds the Obsidian CLI pipe (non-fatal).');
         }
         await this.waitForOwnedFirstFrame(vaultPath);
         await this.assertRequestedConfigDirectory(vaultPath);
@@ -2387,6 +2399,49 @@ ull.
       }
     }
     throw lastError instanceof Error ? lastError : new Error(`Owned vault at ${vaultPath} did not become ready`);
+  }
+
+  /**
+   * Makes the owned instance give up Obsidian's per-user CLI pipe (see
+   * `cli-pipe.ts`), so the pipe stays the developer's own. One bounded look; it
+   * does nothing once the instance has answered, so the boot asks again at each
+   * step until it does. Best-effort: a failure is never thrown, since no test
+   * depends on the pipe.
+   *
+   * @returns Whether the instance has answered.
+   */
+  private async releaseOwnedCliPipe(): Promise<boolean> {
+    if (this.isCliPipeSettled) {
+      return true;
+    }
+
+    const readinessDeadline = this.ownedReadinessDeadline;
+    this.ownedReadinessDeadline = Math.min(Date.now() + CLI_PIPE_LOOK_TIMEOUT_IN_MILLISECONDS, readinessDeadline ?? Infinity);
+    try {
+      const [target] = await this.getPageTargets();
+      if (!target) {
+        return false;
+      }
+      const ws = await this.connectToTarget(target);
+      try {
+        const response = await this.sendCommand(ws, 'Runtime.evaluate', {
+          expression: buildReleaseCliPipeExpression(),
+          returnByValue: true
+        });
+        const value = response.result?.result?.value;
+        if (typeof value === 'string' && value !== 'not-ready') {
+          this.isCliPipeSettled = true;
+          log(`[cdp-transport] Obsidian CLI pipe: ${value}.`);
+        }
+      } finally {
+        ws.close();
+      }
+    } catch {
+      // CDP endpoint / target / remote bridge not ready yet — the next step of the boot asks again.
+    } finally {
+      this.ownedReadinessDeadline = readinessDeadline;
+    }
+    return this.isCliPipeSettled;
   }
 
   /**
