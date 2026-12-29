@@ -1073,7 +1073,7 @@ describe('AppiumTransport.evaluate', () => {
     it('names the update when the eval finds the session ended', async () => {
       routeExecute([SESSION_DELETED]);
 
-      const error = await transport.evaluate('"hello"', { cwd: '/tmp' }).catch((evalError: unknown) => evalError);
+      const error = await transport.evaluate('"hello"', { cwd: '/tmp' }).catch((evalError) => evalError);
       expect(error).toBeInstanceOf(PackageUpdateKillError);
       expect((error as Error).cause).toBe(SESSION_DELETED);
       expect(countEvalCalls()).toBe(1);
@@ -1196,7 +1196,7 @@ describe('AppiumTransport when the Android framework fails', () => {
     answerDevice({ probes: [DYING, RESTARTED] });
     mockBrowser.execute.mockRejectedValue(SESSION_GONE);
 
-    const error = await createTransport().evaluate('1', EVAL_OPTIONS).catch((evalError: unknown) => evalError);
+    const error = await createTransport().evaluate('1', EVAL_OPTIONS).catch((evalError) => evalError);
     expect(error).toBeInstanceOf(AndroidFrameworkFailureError);
     expect((error as Error).message).toContain('start count 1 -> 2');
     expect((error as Error).message).toContain(DEATH_LINE);
@@ -1212,7 +1212,7 @@ describe('AppiumTransport when the Android framework fails', () => {
       })
     );
 
-    const error = await createTransport({ scriptTimeoutInMilliseconds: 10 }).evaluate('1', EVAL_OPTIONS).catch((evalError: unknown) => evalError);
+    const error = await createTransport({ scriptTimeoutInMilliseconds: 10 }).evaluate('1', EVAL_OPTIONS).catch((evalError) => evalError);
     expect(error).toBeInstanceOf(AndroidFrameworkFailureError);
     expect((error as Error).message).toContain('The Android framework is blocked');
     expect((error as Error).cause).toBeInstanceOf(EvalCapExceededError);

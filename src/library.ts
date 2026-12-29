@@ -13,7 +13,7 @@
  */
 /* v8 ignore start -- Build-time constant; the else branch is only reachable when esbuild's define replaces the global. */
 
-export const LIBRARY_VERSION: string = typeof OBSIDIAN_INTEGRATION_TESTING_VERSION === 'undefined'
+export const LIBRARY_VERSION = typeof OBSIDIAN_INTEGRATION_TESTING_VERSION === 'undefined'
   ? 'dev'
   : OBSIDIAN_INTEGRATION_TESTING_VERSION;
 /* v8 ignore stop */

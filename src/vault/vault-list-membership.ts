@@ -27,7 +27,7 @@ import { areVaultPathsMatching } from './vault-path-match.ts';
  * @returns `true` when the vault is listed, or when the answer cannot tell.
  */
 export function checkIsVaultListed(registry: unknown, vaultPath: string): boolean {
-  return typeof registry !== 'object' || registry === null || Object.values(registry).some((entry: unknown) => {
+  return typeof registry !== 'object' || registry === null || Object.values(registry).some((entry) => {
     return typeof entry === 'object' && entry !== null && ('path' in entry) && typeof entry.path === 'string' && areVaultPathsMatching(entry.path, vaultPath);
   });
 }

@@ -82,7 +82,7 @@ describe('Android framework failure', () => {
    * Blocks ActivityManager. The command itself returns only when `system_server` dies, so it is not awaited.
    */
   function hangActivityManager(): void {
-    runAdbText({ commandArguments: ['shell', 'am', 'hang', '--allow-restart'], deviceId }).catch((error: unknown) => {
+    runAdbText({ commandArguments: ['shell', 'am', 'hang', '--allow-restart'], deviceId }).catch((error) => {
       log(`[framework-failure] am hang ended: ${errorToString(error)}`);
     });
   }

@@ -130,7 +130,7 @@ describe('assertLayout integration', () => {
   it('throws a LayoutAssertionError carrying the problems', async () => {
     const call = assertLayout({ overflow: false, root: '#oit-touch', touchTargets: true, vaultPath: temporaryVault.path });
     await expect(call).rejects.toBeInstanceOf(LayoutAssertionError);
-    const error = await call.catch((error_: unknown) => error_);
+    const error = await call.catch((error_) => error_);
     expect((error as LayoutAssertionError).problems).toHaveLength(1);
     expect((error as LayoutAssertionError).message).toContain('touch target too small: button.oit-tiny (20 x 20 px)');
   });

@@ -107,7 +107,7 @@ export function classifyWebViewProbeFailure(error: unknown): WebViewProbeFailure
 function collectErrorText(error: unknown): string {
   const parts: string[] = [];
   const seen = new Set<unknown>();
-  let current: unknown = error;
+  let current = error;
   while (current instanceof Error && !seen.has(current)) {
     seen.add(current);
     parts.push(current.name, current.message);

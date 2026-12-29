@@ -293,7 +293,7 @@ describe('buildEmulatorReaperRelayBootstrap', () => {
     // `spawnSync` returning at all is the first half of the property: the relay exited on its own, without waiting for the reaper.
     expect(relayResult.status).toBe(0);
 
-    const record: RelayRecord = await readRelayRecord(logFilePath);
+    const record = await readRelayRecord(logFilePath);
 
     expect(record.argv).toEqual(['obsidian_test', '42']);
     // The second half: no edge leads from the reaper back to this process.

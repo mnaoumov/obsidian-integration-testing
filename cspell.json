@@ -171,7 +171,9 @@
     "nvmrc",
     "obsidianmd",
     "offref",
+    "ooxml",
     "opentype",
+    "openxmlformats",
     "osascript",
     "osclipboard",
     "pasteable",
@@ -272,6 +274,7 @@
     "wikilinks",
     "windowactivate",
     "xdotool",
+    "xmlsoap",
     "Yurkin",
     "zstd"
   ],

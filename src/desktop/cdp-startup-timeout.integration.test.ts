@@ -109,7 +109,7 @@ it('caps nested startup commands by the readiness budget even with a longer comm
   vi.mocked(listOwnedInstancePortOwnerPidsAsync).mockResolvedValue([]);
   const transport = new DesktopCdpTransport({ commandTimeoutInMilliseconds: 300_000, ownedInstance: { exePath: 'unused', userDataDirectory } });
   let failure: unknown;
-  const registration = transport.registerVault(vaultPath).catch((error: unknown) => {
+  const registration = transport.registerVault(vaultPath).catch((error) => {
     failure = error;
   });
   try {

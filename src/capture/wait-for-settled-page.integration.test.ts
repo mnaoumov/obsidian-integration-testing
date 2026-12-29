@@ -83,7 +83,7 @@ describe('waitForSettledPage', () => {
   it('should name the DOM change when the page never settles', async () => {
     type SettleWatchProbe = OptionalPageStateHolder<SettleWatchProbeState>;
     await startChurn(null);
-    const error: unknown = await waitForSettledPage({ root: '#oit-settle-probe', timeoutInMilliseconds: 1000, vaultPath: temporaryVault.path }).catch((error_: unknown) => error_);
+    const error: unknown = await waitForSettledPage({ root: '#oit-settle-probe', timeoutInMilliseconds: 1000, vaultPath: temporaryVault.path }).catch((error_) => error_);
     expect(error).toBeInstanceOf(PageNotSettledError);
     const notSettled = error as PageNotSettledError;
     expect(notSettled.reasons).toHaveLength(1);

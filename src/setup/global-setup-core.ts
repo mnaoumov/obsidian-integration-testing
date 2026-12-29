@@ -1171,7 +1171,7 @@ function registerProcessCleanupHandler(): void {
     log(`[integration-teardown] Process exiting with ${String(activeSetups.size)} setup(s) not torn down. Cleaning up...`);
 
     for (const result of activeSetups) {
-      coreTeardown(result).catch((error: unknown) => {
+      coreTeardown(result).catch((error) => {
         log(`[integration-teardown:${result.transportLabel}] Process cleanup error (non-fatal): ${errorToString(error)}`);
       });
     }
@@ -1184,7 +1184,7 @@ function registerProcessCleanupHandler(): void {
 
     log(`[integration-teardown] Unhandled rejection detected. Tearing down ${String(activeSetups.size)} active setup(s)...`);
     for (const result of activeSetups) {
-      coreTeardown(result).catch((error: unknown) => {
+      coreTeardown(result).catch((error) => {
         log(`[integration-teardown:${result.transportLabel}] Rejection cleanup error (non-fatal): ${errorToString(error)}`);
       });
     }

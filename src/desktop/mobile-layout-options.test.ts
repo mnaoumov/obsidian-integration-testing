@@ -256,7 +256,7 @@ describe('waitForMobileLayoutState', () => {
       sleep: noopAsync,
       timeoutInMilliseconds: 0,
       widthInPixels: null
-    }).catch((error_: unknown) => error_);
+    }).catch((error_) => error_);
     expect(error).toBeInstanceOf(MobileLayoutTimeoutError);
     const timeoutError = error as MobileLayoutTimeoutError;
     expect(timeoutError.name).toBe('MobileLayoutTimeoutError');

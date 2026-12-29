@@ -431,10 +431,10 @@ describe('runVersionMatrixEntries', () => {
       run: ({ version }) => {
         throw new Error(`failed on ${version}`);
       }
-    }).catch((error_: unknown) => error_);
+    }).catch((error_) => error_);
 
     expect(error).toBeInstanceOf(AggregateError);
-    expect((error as AggregateError).errors.map((each: unknown) => (each as Error).message))
+    expect((error as AggregateError).errors.map((each) => (each as Error).message))
       .toEqual(['failed on 1.12.7', 'failed on 1.13.4']);
   });
 

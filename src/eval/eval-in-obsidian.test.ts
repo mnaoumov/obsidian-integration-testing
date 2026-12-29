@@ -177,7 +177,7 @@ describe('evalInObsidian', () => {
       callback(): number {
         return 1;
       }
-    }).catch((error_: unknown) => error_);
+    }).catch((error_) => error_);
 
     expect(error).toBeInstanceOf(EvalResultLostError);
     expect((error as EvalResultLostError).diagnosis).toBeNull();
@@ -192,7 +192,7 @@ describe('evalInObsidian', () => {
         return 1;
       },
       transport: { ...mockTransport, describeLostEvalResult }
-    }).catch((error_: unknown) => error_);
+    }).catch((error_) => error_);
 
     expect(error).toBeInstanceOf(EvalResultLostError);
     expect((error as EvalResultLostError).diagnosis).toBe('The page was REPLACED.');

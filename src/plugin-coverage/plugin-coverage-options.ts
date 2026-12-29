@@ -311,7 +311,7 @@ export function readPreciseCoverageEntries(result: unknown): PreciseCoverageEntr
     const url: unknown = Reflect.get(entry, 'url');
     const functions: unknown = Reflect.get(entry, 'functions');
     return typeof scriptId === 'string' && typeof url === 'string' && Array.isArray(functions)
-      && functions.every((item: unknown) => checkIsFunctionCoverage(item));
+      && functions.every((item) => checkIsFunctionCoverage(item));
   });
 }
 
@@ -371,7 +371,7 @@ function checkIsRawPluginCoverage(value: unknown): value is RawPluginCoverage {
     return false;
   }
   const scripts: unknown = Reflect.get(value, 'scripts');
-  return Array.isArray(scripts) && scripts.every((script: unknown) => checkIsScriptCoverage(script));
+  return Array.isArray(scripts) && scripts.every((script) => checkIsScriptCoverage(script));
 }
 
 function checkIsScriptCoverage(value: unknown): value is PluginScriptCoverage {
@@ -382,7 +382,7 @@ function checkIsScriptCoverage(value: unknown): value is PluginScriptCoverage {
   const source: unknown = Reflect.get(value, 'source');
   const functions: unknown = Reflect.get(value, 'functions');
   return typeof url === 'string' && typeof source === 'string' && Array.isArray(functions)
-    && functions.every((item: unknown) => checkIsFunctionCoverage(item));
+    && functions.every((item) => checkIsFunctionCoverage(item));
 }
 
 function parseSwitch(value: string | undefined): boolean | null {

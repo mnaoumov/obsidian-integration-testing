@@ -29,6 +29,7 @@ export type ContextOf<T> = T extends ContextId<infer Context> ? Context : never;
  *
  * Implements `AsyncDisposable` for use with `await using`.
  */
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- A phantom parameter: it only carries the context type, which `ContextOf` infers back.
 export class ContextId<_Context> implements AsyncDisposable {
   private readonly id: string;
 

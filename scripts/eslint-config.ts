@@ -589,6 +589,7 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
         'typescript-dev-toolkit/no-child-process-shell': 'error',
         'typescript-dev-toolkit/no-direct-dispose-call': 'error',
         'typescript-dev-toolkit/no-jsdoc-tag-in-code': 'error',
+        'typescript-dev-toolkit/no-judging-words': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
         'typescript-dev-toolkit/no-muted-prompt': 'error',
         'typescript-dev-toolkit/no-top-level-global': 'error',
@@ -615,6 +616,7 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
          */
         'typescript-dev-toolkit/prefer-dedent': 'off',
         'typescript-dev-toolkit/prefer-logical-operator-over-ternary': 'error',
+        'typescript-dev-toolkit/prefer-node-protocol-in-member-require': 'error',
         'typescript-dev-toolkit/prefer-noop-async': ['error', { ignoreInsideCallsTo: ['evalInObsidian', 'pollInObsidian'] }],
         'typescript-dev-toolkit/prefer-spread': 'error',
         'typescript-dev-toolkit/readonly-interface-members': 'error',
@@ -1071,6 +1073,23 @@ function getUnicornConfigs(): Linter.Config[] {
         'unicorn/prefer-await': 'off',
         // `Map.groupBy` is ES2024. See the ES2022 floor note above.
         'unicorn/prefer-group-by': 'off',
+        /*
+         * An XML namespace is an identifier compared byte for byte and never fetched, so the rule's `https:` fix
+         * breaks what it names. The rule exempts an `xmlns` value and a list of its own, which lacks these hosts.
+         */
+        'unicorn/prefer-https': [
+          'error',
+          {
+            ignore: [
+              // XMP and the other Adobe formats.
+              /^http:\/\/ns\.adobe\.com(?:\/|$)/u,
+              // OOXML, the Strict variant.
+              /^http:\/\/purl\.oclc\.org\/ooxml(?:\/|$)/u,
+              // OOXML, the parts Microsoft Office adds to it, XAML, Windows events, WMI, SOAP and WS-*.
+              /^http:\/\/schemas\.(?:microsoft\.com|openxmlformats\.org|xmlsoap\.org)(?:\/|$)/u
+            ]
+          }
+        ],
         /*
          * Iterator helpers (`Iterator#some` and friends) are ES2025, so this belongs with `no-array-reverse` and
          * `no-array-sort` above: the same ES2022 floor rules it out, and the same note applies -- revisit them

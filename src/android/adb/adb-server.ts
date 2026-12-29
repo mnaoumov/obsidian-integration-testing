@@ -42,7 +42,7 @@ export async function ensureAdbServerStarted(shouldForce = false): Promise<void>
     startPromise = undefined;
   }
 
-  startPromise ??= startAdbServer().catch((error: unknown) => {
+  startPromise ??= startAdbServer().catch((error) => {
     startPromise = undefined;
     throw error;
   });

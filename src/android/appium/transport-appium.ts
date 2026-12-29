@@ -1035,7 +1035,7 @@ export class AppiumTransport implements ObsidianTransport {
       const connection = await connectToWebViewCdp({ appId: this.appId, deviceId: this.deviceId });
       await connection.send('Runtime.enable');
       await connection.send('Runtime.addBinding', { name: MOBILE_INPUT_BINDING_NAME });
-      connection.on('Runtime.bindingCalled', (params: Record<string, unknown>) => {
+      connection.on('Runtime.bindingCalled', (params) => {
         if (params['name'] !== MOBILE_INPUT_BINDING_NAME) {
           return;
         }
@@ -1474,7 +1474,7 @@ export class AppiumTransport implements ObsidianTransport {
    */
   private async keepSessionAliveDuring(callback: () => Promise<void>): Promise<void> {
     const interval = setInterval(() => {
-      this.browser.getAppiumContext().catch((error: unknown) => {
+      this.browser.getAppiumContext().catch((error) => {
         log(`[appium-transport] Session keep-alive ping failed: ${errorToString(error)}`);
       });
     }, SESSION_KEEP_ALIVE_INTERVAL_IN_MILLISECONDS);
@@ -1857,7 +1857,7 @@ export class AppiumTransport implements ObsidianTransport {
     await this.disposeInputChannel();
 
     // Best-effort and bounded: Appium may still hold the session, whose UiAutomator2 server would compete with the new one's.
-    const deletion = this.browser.deleteSession().catch((error: unknown) => {
+    const deletion = this.browser.deleteSession().catch((error) => {
       log(`[appium-transport] Could not delete the replaced session: ${errorToString(error)}`);
     });
     await Promise.race([deletion, delay(REPLACED_SESSION_DELETE_TIMEOUT_IN_MILLISECONDS)]);

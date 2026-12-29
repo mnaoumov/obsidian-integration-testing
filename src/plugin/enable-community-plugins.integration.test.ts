@@ -78,7 +78,7 @@ describe('a plugin whose startup onload is asynchronous', () => {
       callback({ app }): unknown {
         return {
           // The property name and the id are duplicated from the global setup: this callback is serialized.
-          loadingPluginId: app.plugins.loadingPluginId ?? null,
+          loadingPluginId: app.plugins.loadingPluginId,
           record: Reflect.get(app.plugins.getPlugin('enable-extra-slow-startup') ?? {}, 'startupRecord') ?? null
         };
       }
@@ -96,7 +96,7 @@ describe('a plugin whose startup onload is asynchronous', () => {
         const id = 'enable-extra-slow-startup';
         await app.plugins.disablePlugin(id);
         // Deliberately not awaited; a failure surfaces in the assertions below.
-        app.plugins.enablePlugin(id).catch((error: unknown) => {
+        app.plugins.enablePlugin(id).catch((error) => {
           console.error(error);
         });
       }
