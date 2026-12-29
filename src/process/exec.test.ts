@@ -164,15 +164,24 @@ describe('exec', () => {
     }
   });
 
-  it('should spawn a string command through the shell', async () => {
-    const child = createMockChild();
-    mockSpawn.mockReturnValue(child);
-    const promise = exec('first | second', { isQuiet: true });
-    child.stdout.end('');
-    child.stderr.end('');
-    child.emit('close', 0, null);
-    await promise;
-    expect(mockSpawn).toHaveBeenCalledWith(expect.stringContaining('first'), [], expect.objectContaining({ shell: true }));
+  it.each([
+    ['linux', 'first | second'],
+    ['win32', 'first ^| second']
+  ])('should spawn a string command through the shell on %s', async (platform, expectedCommand) => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: platform });
+    try {
+      const child = createMockChild();
+      mockSpawn.mockReturnValue(child);
+      const promise = exec('first | second', { isQuiet: true });
+      child.stdout.end('');
+      child.stderr.end('');
+      child.emit('close', 0, null);
+      await promise;
+      expect(mockSpawn).toHaveBeenCalledWith(expectedCommand, [], expect.objectContaining({ shell: true }));
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform });
+    }
   });
 
   it('should reject an empty command array', async () => {
