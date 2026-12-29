@@ -14,7 +14,8 @@ import {
   resolveAppiumDriverLoadTimeoutInMilliseconds,
   resolveAppiumStartTimeoutInMilliseconds,
   resolveScriptTimeoutInMilliseconds,
-  resolveSessionConnectionRetryTimeoutInMilliseconds
+  resolveSessionConnectionRetryTimeoutInMilliseconds,
+  WEBVIEW_SCAN_CAPABILITIES
 } from './appium-session-config.ts';
 
 const BASE_OPTIONS: ObsidianAndroidAppiumTransportOptions = {
@@ -22,6 +23,16 @@ const BASE_OPTIONS: ObsidianAndroidAppiumTransportOptions = {
   avdName: 'obsidian_test',
   type: 'obsidian-android-appium'
 };
+
+describe('WEBVIEW_SCAN_CAPABILITIES', () => {
+  // The driver skips `dumpsys activity cao`, which can deadlock `system_server`, only when both are `false`.
+  it('should turn off both checks that make the driver dump the cached-app optimizer', () => {
+    expect(WEBVIEW_SCAN_CAPABILITIES).toEqual({
+      'appium:enableWebviewDetailsCollection': false,
+      'appium:ensureWebviewsHavePages': false
+    });
+  });
+});
 
 describe('resolveAppiumStartTimeoutInMilliseconds', () => {
   it('should default to 180000ms when the option is omitted', () => {

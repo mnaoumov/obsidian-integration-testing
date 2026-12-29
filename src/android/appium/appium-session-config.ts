@@ -23,6 +23,23 @@ export const DEFAULT_APPIUM_START_TIMEOUT_IN_MILLISECONDS = 180_000;
 export const DEFAULT_SESSION_CONNECTION_RETRY_TIMEOUT_IN_MILLISECONDS = 180_000;
 
 /**
+ * The session capabilities that stop the driver from running `dumpsys activity cao`.
+ *
+ * With either one on, which is the default of both, the driver runs that command on every scan for webviews
+ * to skip the frozen processes. On Android 16 it can deadlock `system_server`: the dump holds the lock of the
+ * cached-app optimizer and waits for ActivityManager's process lock, while an `oom_adj` update holds the second
+ * and waits for the first. The watchdog then kills `system_server`, and Obsidian dies with it (AGENTS.md L112).
+ *
+ * Only both together skip the command. What they give up is not needed here: a webview with no page yet is
+ * listed too, so the switch to it fails and is retried, and the ChromeDriver version comes from the installed
+ * WebView package instead of the page.
+ */
+export const WEBVIEW_SCAN_CAPABILITIES = {
+  'appium:enableWebviewDetailsCollection': false,
+  'appium:ensureWebviewsHavePages': false
+} as const;
+
+/**
  * Resolves the auto-started Appium server readiness timeout, applying the
  * default when the option is omitted.
  *

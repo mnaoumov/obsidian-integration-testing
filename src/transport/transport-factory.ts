@@ -99,7 +99,8 @@ import {
   resolveAppiumDriverLoadTimeoutInMilliseconds,
   resolveAppiumStartTimeoutInMilliseconds,
   resolveScriptTimeoutInMilliseconds,
-  resolveSessionConnectionRetryTimeoutInMilliseconds
+  resolveSessionConnectionRetryTimeoutInMilliseconds,
+  WEBVIEW_SCAN_CAPABILITIES
 } from '../android/appium/appium-session-config.ts';
 import {
   buildAppiumNotReadyMessage,
@@ -1274,6 +1275,8 @@ class AppiumTransportFactory {
     const { remote } = await importWebdriverio();
     return remote({
       capabilities: {
+        // Without these two, Appium's scan for webviews can deadlock `system_server` on Android 16.
+        ...WEBVIEW_SCAN_CAPABILITIES,
         'appium:appActivity': APP_ACTIVITY,
         'appium:appPackage': params.appId,
         'appium:autoGrantPermissions': true,

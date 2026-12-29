@@ -158,7 +158,7 @@ The harness never changes a phone or an emulator you booted yourself, so run the
 
 ### "The Android framework restarted while the run was using it"
 
-Android's watchdog kills `system_server`, the process behind the whole framework, when it is blocked for about a minute. Obsidian and the Appium session die with it. The usual cause is a guest that gets too little CPU, so look at the [emulator's CPU budget](#emulator-cpu-budget) and at what else the host was doing.
+Android's watchdog kills `system_server`, the process behind the whole framework, when it is blocked for about a minute. Obsidian and the Appium session die with it. One cause is Appium itself: a command its driver runs while it looks for webviews can deadlock Android 16. The harness turns that command off, so update the harness if you see this error on an older version. The other known cause is a guest that gets too little CPU, so look at the [emulator's CPU budget](#emulator-cpu-budget) and at what else the host was doing.
 
 - **While a vault is being registered**, the harness repairs it: it waits for the framework, creates a new session and registers the vault once more. The log names the restart. A second restart fails the setup.
 - **In a test**, nothing is retried, because the test may have run part of the way. The error names the restart and quotes the watchdog's log line. The rest of the run fails with the same error, so start the run again.
