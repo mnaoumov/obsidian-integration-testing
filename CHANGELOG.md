@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 19.2.0
+
+This release has 2 new features, 7 fixes and 3 documentation changes. 14 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **desktop:** let a test see a hidden window's real state
+- **android:** stop Play Store updates mid-run, and name a WebView update
+
+### Fixed
+
+- **android:** stop Appium's webview scan from deadlocking `system_server`
+- **desktop:** arm the parent-liveness watchdog again after a page reload
+- start the program of an argument array directly outside Windows
+- name the death of an owned instance to the eval in flight, and outlast a loaded machine
+- **android:** survive a framework restart during setup, and name one that breaks a test
+- **desktop:** make an owned instance give up the per-user CLI pipe
+- **desktop:** hide a second vault's window and popouts in a hidden test run
+
+### Documentation
+
+- **android:** link the upstream fix for the webview scan deadlock
+- move each rule of AGENTS.md into its own file
+- add .env.example with every key of .env
+
 ## 19.1.0
 
 This release has 2 new features and 2 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
