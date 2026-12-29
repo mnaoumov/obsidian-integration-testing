@@ -39,7 +39,10 @@ import process from 'node:process';
 import type { AdbDeviceEntry } from '../android/adb/adb-device-list.ts';
 import type { AdbDevicesFailure } from '../android/adb/adb-devices-failure.ts';
 import type { AppiumServerMarker } from '../android/appium/appium-server-marker.ts';
-import type { AppiumTransportConfig } from '../android/appium/transport-appium.ts';
+import type {
+  AppiumReplacementSession,
+  AppiumTransportConfig
+} from '../android/appium/transport-appium.ts';
 import type { WedgedAppiumServerReportReason } from '../android/appium/wedged-appium-server.ts';
 import type {
   AvdNameChannel,
@@ -1157,6 +1160,7 @@ class AppiumTransportFactory {
       // script timeout is the one that session is actually enforcing.
       scriptTimeoutInMilliseconds: resolveScriptTimeoutInMilliseconds(options),
       shouldSweepLeftovers: willSweepLeftovers(options),
+      systemServerIdentity: options.systemServerIdentity,
       ...pickAppiumTransportBudgets(options)
     });
   }
@@ -1334,6 +1338,11 @@ class AppiumTransportFactory {
     let ownedEmulatorPids: readonly number[] = [];
 
     let result: StartAppiumAndEmulatorResult | undefined;
+    const readinessTimeouts: DeviceReadinessTimeouts = {
+      deviceIdleTimeoutInMilliseconds: resolveDeviceIdleTimeoutInMilliseconds(options),
+      frameworkReadyTimeoutInMilliseconds: resolveFrameworkReadyTimeoutInMilliseconds(options),
+      networkReadyTimeoutInMilliseconds: resolveNetworkReadyTimeoutInMilliseconds(options)
+    };
 
     try {
       /*
@@ -1355,14 +1364,14 @@ class AppiumTransportFactory {
           appiumStartTimeoutInMilliseconds: resolveAppiumStartTimeoutInMilliseconds(options),
           appiumUrl: url,
           avdName: options.avdName,
-          deviceIdleTimeoutInMilliseconds: resolveDeviceIdleTimeoutInMilliseconds(options),
+          deviceIdleTimeoutInMilliseconds: readinessTimeouts.deviceIdleTimeoutInMilliseconds,
           emulatorBootTimeoutInMilliseconds: options.emulatorBootTimeoutInMilliseconds,
           emulatorCpuCount: options.emulatorCpuCount,
           emulatorDnsServers: options.emulatorDnsServers,
-          frameworkReadyTimeoutInMilliseconds: resolveFrameworkReadyTimeoutInMilliseconds(options),
+          frameworkReadyTimeoutInMilliseconds: readinessTimeouts.frameworkReadyTimeoutInMilliseconds,
           isAppiumConsoleVisible: options.isAppiumConsoleVisible,
           isEmulatorVisible: options.isEmulatorVisible,
-          networkReadyTimeoutInMilliseconds: resolveNetworkReadyTimeoutInMilliseconds(options),
+          networkReadyTimeoutInMilliseconds: readinessTimeouts.networkReadyTimeoutInMilliseconds,
           port,
           shouldAutoInstallAppiumDependencies: willAutoInstallAppiumDependencies(options),
           shouldAutoStartAppium: options.shouldAutoStartAppium,
@@ -1410,11 +1419,7 @@ class AppiumTransportFactory {
          * same one fresh boot.
          */
         const diagnosis = await this.diagnoseDevice(actualDeviceId, result.emulatorCapture)
-          ?? await this.waitForFrameworkReady(actualDeviceId, {
-            deviceIdleTimeoutInMilliseconds: resolveDeviceIdleTimeoutInMilliseconds(options),
-            frameworkReadyTimeoutInMilliseconds: resolveFrameworkReadyTimeoutInMilliseconds(options),
-            networkReadyTimeoutInMilliseconds: resolveNetworkReadyTimeoutInMilliseconds(options)
-          });
+          ?? await this.waitForFrameworkReady(actualDeviceId, readinessTimeouts);
         if (diagnosis === null) {
           break;
         }
@@ -1455,7 +1460,8 @@ class AppiumTransportFactory {
         throw new Error(`Could not provision an Android device for AVD "${options.avdName}".`);
       }
 
-      const sessionResult = await this.establishSessionOrDiagnoseDevice(result.emulatorCapture, {
+      const { emulatorCapture } = result;
+      const sessionParams: EstablishSessionParams = {
         appId,
         appiumDriverLoadTimeoutInMilliseconds: resolveAppiumDriverLoadTimeoutInMilliseconds(options),
         appiumServerMarker: result.appiumServerMarker,
@@ -1468,7 +1474,8 @@ class AppiumTransportFactory {
         sessionConnectionRetryTimeoutInMilliseconds: resolveSessionConnectionRetryTimeoutInMilliseconds(options),
         shouldAutoStartAppium: options.shouldAutoStartAppium,
         url
-      });
+      };
+      const sessionResult = await this.establishSessionOrDiagnoseDevice(emulatorCapture, sessionParams);
 
       const browser = sessionResult.browser;
       // A wedged adopted server is replaced by one this run owns, so it must be torn down like any other auto-started server.
@@ -1482,15 +1489,26 @@ class AppiumTransportFactory {
        * than at boot. Everything up to this line — including the window in which
        * a wedge surfaces — is now inside the captured output.
        */
-      result.emulatorCapture?.stop();
+      emulatorCapture?.stop();
       const appiumTransport = new AppiumTransport({
         appId,
         browser,
         deviceId: actualDeviceId,
         platform: 'android',
+        replaceSession: async (): Promise<AppiumReplacementSession> => {
+          await this.waitForDeviceReadyAfterFrameworkRestart(sessionParams.deviceId, readinessTimeouts);
+          const replacement = await this.establishSessionOrDiagnoseDevice(emulatorCapture, sessionParams);
+          if (replacement.appiumProcess !== undefined) {
+            appiumProcess = replacement.appiumProcess;
+          }
+
+          this.log('Replacement Appium session established.');
+          return { browser: replacement.browser, systemServerIdentity: this.systemServerBaselines.get(sessionParams.deviceId) };
+        },
         // The same number the session was created with above, so a script timeout reports the cap that killed it.
         scriptTimeoutInMilliseconds: resolveScriptTimeoutInMilliseconds(options),
         shouldSweepLeftovers: willSweepLeftovers(options),
+        systemServerIdentity: this.systemServerBaselines.get(actualDeviceId),
         ...pickAppiumTransportBudgets(options)
       });
 
@@ -3443,6 +3461,26 @@ class AppiumTransportFactory {
   private async waitForDeviceReady(deviceId: string, timeouts: DeviceReadinessTimeouts): Promise<void> {
     await this.waitForDeviceIdle(deviceId, timeouts.deviceIdleTimeoutInMilliseconds);
     await this.waitForNetworkValidated(deviceId, timeouts.networkReadyTimeoutInMilliseconds);
+  }
+
+  /**
+   * Brings a device whose framework restarted under a session back to the state a new session needs (AGENTS.md L112).
+   *
+   * The settings the harness wrote survive the restart; the unlocked screen does not.
+   *
+   * @param deviceId - The device UDID.
+   * @param timeouts - The readiness budgets.
+   * @throws Error when the framework does not come back.
+   */
+  private async waitForDeviceReadyAfterFrameworkRestart(deviceId: string, timeouts: DeviceReadinessTimeouts): Promise<void> {
+    await this.recordSystemServerBaseline(deviceId);
+    await this.waitForDeviceReady(deviceId, timeouts);
+    const failure = await this.waitForFrameworkReady(deviceId, timeouts);
+    if (failure !== null) {
+      throw new Error(failure);
+    }
+
+    await this.wakeScreen(deviceId);
   }
 
   /**

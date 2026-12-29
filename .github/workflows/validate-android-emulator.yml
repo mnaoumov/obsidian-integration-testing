@@ -40,6 +40,11 @@ on:
         default: '300'
         required: false
         type: string
+      testFile:
+        description: Run only the test files whose path contains this text (empty runs them all)
+        default: ''
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -158,7 +163,9 @@ jobs:
       # `test:integration` deliberately excludes this project — that aggregate is
       # desktop and must not boot an emulator — so the project is named explicitly.
       - name: Run the Android integration project
-        run: npx vitest run --project integration-tests:android
+        env:
+          TEST_FILE: ${{ inputs.testFile }}
+        run: npx vitest run --project integration-tests:android ${TEST_FILE:+"$TEST_FILE"}
 
       - name: Capture the emulator log
         if: always()

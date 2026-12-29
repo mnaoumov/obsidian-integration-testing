@@ -5,6 +5,7 @@
  * via vitest `environmentOptions`.
  */
 
+import type { SystemServerIdentity } from '../android/framework-readiness.ts';
 import type { FailureArtifactsTransportOptions } from '../capture/failure-artifacts-options.ts';
 import type { PluginCoverageTransportOptions } from '../plugin-coverage/plugin-coverage-options.ts';
 
@@ -438,6 +439,15 @@ export interface ObsidianAndroidAppiumTransportOptions extends FailureArtifactsT
    * @default `true`
    */
   readonly shouldSweepLeftovers?: boolean;
+
+  /**
+   * Which run of Android's `system_server` the session was created on.
+   *
+   * Populated automatically by the global setup beside {@link sessionId}, so a
+   * test worker can tell that the framework restarted in the meantime and name
+   * that in the error of the test it broke.
+   */
+  readonly systemServerIdentity?: SystemServerIdentity;
 
   /**
    * How long opening a vault first waits for SystemUI to apply its wallpaper theme overlays.

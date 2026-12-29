@@ -819,7 +819,8 @@ function augmentTransportOptions(
     return {
       ...options,
       deviceId: sessionInfo.deviceId,
-      sessionId: sessionInfo.sessionId
+      sessionId: sessionInfo.sessionId,
+      ...(sessionInfo.systemServerIdentity !== undefined && { systemServerIdentity: sessionInfo.systemServerIdentity })
     };
   }
 

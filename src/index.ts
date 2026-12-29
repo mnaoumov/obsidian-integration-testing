@@ -11,6 +11,7 @@ export {
   runAdbTextWithoutDevice
 } from './android/adb/adb.ts';
 export type {
+  AppiumReplacementSession,
   AppiumSessionInfo,
   AppiumTransportConfig
 } from './android/appium/transport-appium.ts';
@@ -48,6 +49,11 @@ export {
   withSoftKeyboardEnabled,
   writeDeviceSetting
 } from './android/device-settings.ts';
+export type {
+  PidSystemServerIdentity,
+  StartCountSystemServerIdentity,
+  SystemServerIdentity
+} from './android/framework-readiness.ts';
 export type {
   BuildSoftKeyboardDiagnosticMessageParams,
   CheckIsSoftKeyboardUpParams,

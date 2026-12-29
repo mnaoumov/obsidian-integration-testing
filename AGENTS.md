@@ -494,3 +494,7 @@ Obsidian Mobile 1.16 windows, testing another Obsidian version on the AVD.
 ## L111. A WebView update force-stops Obsidian mid-run: the harness turns the Play Store off, and names the update when it happens
 
 A WebView or Play Store update mid-run.
+
+## L112. A framework that restarts after the session starts: the setup replaces the session once, a test names it and never retries
+
+`AndroidFrameworkFailureError`, a watchdog kill of `system_server` mid-run, an Android run that goes silent, `am hang`.
