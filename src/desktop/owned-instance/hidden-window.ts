@@ -35,10 +35,9 @@
 const OFFSCREEN_MARGIN_IN_PIXELS = 200;
 
 /**
- * The functions the expressions share.
+ * The page function that resolves Electron's remote bridge, for any page expression that needs the main process.
  */
-const SHARED_FUNCTIONS = `
-  var isWindows = typeof process !== 'undefined' && process.platform === 'win32';
+export const RESOLVE_REMOTE_FUNCTION = `
   function resolveRemote(targetWindow) {
     if (targetWindow.electron && targetWindow.electron.remote) { return targetWindow.electron.remote; }
     try {
@@ -46,7 +45,13 @@ const SHARED_FUNCTIONS = `
       if (legacyRemote) { return legacyRemote; }
     } catch (electronError) { /* No built-in bridge. */ }
     try { return targetWindow.require('@electron/remote') || null; } catch (remoteError) { return null; }
-  }
+  }`;
+
+/**
+ * The functions the expressions share.
+ */
+const SHARED_FUNCTIONS = `
+  var isWindows = typeof process !== 'undefined' && process.platform === 'win32';${RESOLVE_REMOTE_FUNCTION}
   function getMaxRight(remote) {
     return Math.max.apply(null, remote.screen.getAllDisplays().map(function (display) { return display.bounds.x + display.bounds.width; }));
   }
