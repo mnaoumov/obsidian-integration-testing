@@ -88,6 +88,7 @@ const ANDROID_ONLY_TEST_FILES = [
   'src/android/android-write-loss-guard.android.integration.test.ts',
   'src/plugin/plugin-lifecycle.android.integration.test.ts',
   'src/android/activity-resume.android.integration.test.ts',
+  'src/android/framework-failure.android.integration.test.ts',
   'src/capture/failure-state.android.integration.test.ts',
   IME_COMPOSITION_TEST_FILE
 ];

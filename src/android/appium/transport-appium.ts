@@ -60,6 +60,11 @@ import type {
   AppStartupMilestone,
   AppStartupPhase
 } from '../app-startup-progress.ts';
+import type { FrameworkFailure } from '../framework-failure.ts';
+import type {
+  FrameworkProbe,
+  SystemServerIdentity
+} from '../framework-readiness.ts';
 import type { LostEvalPageState } from '../lost-eval-page-diagnosis.ts';
 import type { MobileInputEnvelope } from '../mobile-input.ts';
 import type { MobileVaultPickerSnapshot } from '../mobile-vault-picker-snapshot.ts';
@@ -102,6 +107,18 @@ import {
   classifyAppStartupProbe,
   compareAppStartupMilestones
 } from '../app-startup-progress.ts';
+import {
+  ACTIVITY_MANAGER_PROBE_SCRIPT,
+  AndroidFrameworkFailureError,
+  checkIsActivityManagerBlocked,
+  parseSystemServerDeathLine,
+  SYSTEM_SERVER_DEATH_QUERY
+} from '../framework-failure.ts';
+import {
+  buildFrameworkProbeScript,
+  parseFrameworkProbeOutput,
+  resolveFrameworkProbeVerdict
+} from '../framework-readiness.ts';
 import {
   describeLostEvalPage,
   LOST_EVAL_PAGE_STATE_PROBE_EXPRESSION,
@@ -152,6 +169,21 @@ import {
 } from '../webview-probe-failure.ts';
 
 /**
+ * A session that takes the place of one the Android framework ended.
+ */
+export interface AppiumReplacementSession {
+  /**
+  The new session.
+   */
+  readonly browser: Browser;
+
+  /**
+  The `system_server` the new session runs on, or `undefined` when it could not be read.
+   */
+  readonly systemServerIdentity: SystemServerIdentity | undefined;
+}
+
+/**
  * Session connection info returned by {@link AppiumTransport.getSessionInfo},
  * used to reattach from another process.
  */
@@ -165,6 +197,11 @@ export interface AppiumSessionInfo {
   The Appium/WebDriver session ID.
    */
   readonly sessionId: string;
+
+  /**
+  The `system_server` the session runs on, when it is known.
+   */
+  readonly systemServerIdentity?: SystemServerIdentity;
 }
 
 /**
@@ -224,6 +261,14 @@ export interface AppiumTransportConfig {
   readonly platform: 'android' | 'ios';
 
   /**
+   * Makes the device ready again after its framework restarted, and creates a new session on it.
+   *
+   * With it, {@link AppiumTransport.registerVault} survives one `system_server` restart. Omitted for a
+   * reattached session, which belongs to another process.
+   */
+  readonly replaceSession?: () => Promise<AppiumReplacementSession>;
+
+  /**
    * The per-script cap, in milliseconds, this session was given as its W3C
    * `timeouts.script` capability.
    *
@@ -246,6 +291,12 @@ export interface AppiumTransportConfig {
    * @default `true`
    */
   readonly shouldSweepLeftovers?: boolean;
+
+  /**
+   * The `system_server` the session was created on. Without it a framework restart cannot be proven, so failures
+   * are reported as they come.
+   */
+  readonly systemServerIdentity?: SystemServerIdentity | undefined;
 
   /**
    * How long {@link AppiumTransport.registerVault} first waits for SystemUI's theme overlays, `0` to skip.
@@ -274,6 +325,25 @@ export interface AppiumTransportConfig {
 
 const NO_OUTPUT = '(no output)';
 const SYSTEM_THEME_PROBE_TIMEOUT_IN_MILLISECONDS = 30_000;
+const FRAMEWORK_PROBE_TIMEOUT_IN_MILLISECONDS = 15_000;
+const FRAMEWORK_FAILURE_POLL_INTERVAL_IN_MILLISECONDS = 1000;
+
+/**
+ * How long a `system_server` that just died may take to show its new identity. For about 2 s after the death the
+ * guest still reports the old start count, with no service registered.
+ */
+const FRAMEWORK_RESTART_SETTLE_TIMEOUT_IN_MILLISECONDS = 30_000;
+
+/**
+ * How long the setup waits for the watchdog to restart a blocked framework. The kill came 75 s after the silence began
+ * on a CI emulator and 103 s after it on a one-core guest.
+ */
+const WATCHDOG_RESTART_TIMEOUT_IN_MILLISECONDS = 180_000;
+
+/**
+ * How long the deletion of a session that is being replaced may take. The session is usually gone already.
+ */
+const REPLACED_SESSION_DELETE_TIMEOUT_IN_MILLISECONDS = 15_000;
 const APP_STATE_FOREGROUND = 4;
 const WEBVIEW_CONTEXT_PREFIX = 'WEBVIEW_md.obsidian';
 const WEBVIEW_POLL_INTERVAL_IN_MILLISECONDS = 500;
@@ -401,6 +471,21 @@ const DEFAULT_VAULT_BASE_PATH: Record<string, string> = {
 };
 
 /**
+ * Parameters for {@link AppiumTransport.findFrameworkFailure}.
+ */
+interface AppiumTransportFindFrameworkFailureParams {
+  /**
+  Whether to ask ActivityManager for an answer too, which only a run that went silent needs.
+   */
+  readonly shouldCheckActivityManager: boolean;
+
+  /**
+  Whether to wait for the watchdog when the framework is blocked, rather than report the block.
+   */
+  readonly shouldWaitForWatchdog: boolean;
+}
+
+/**
  * Parameters for {@link AppiumTransport.waitForStartupMilestone}.
  */
 interface AppiumTransportWaitForStartupMilestoneParams {
@@ -468,7 +553,10 @@ export class AppiumTransport implements ObsidianTransport {
   public readonly isMobile = true;
   private readonly appId: string;
   private readonly appStartTimeoutInMilliseconds: number;
-  private readonly browser: Browser;
+  /**
+   * The driver of the current session. Replaced only by {@link replaceSession}.
+   */
+  private browser: Browser;
   private readonly deviceId: string;
   /**
    * The `process.on('exit')` handler that tears the channel down when nothing else will.
@@ -516,8 +604,10 @@ export class AppiumTransport implements ObsidianTransport {
   private isWebViewWindowStale = false;
   private readonly layoutReadyTimeoutInMilliseconds: number;
   private readonly platform: 'android' | 'ios';
+  private readonly replaceSessionCallback: (() => Promise<AppiumReplacementSession>) | undefined;
   private readonly scriptTimeoutInMilliseconds: number;
   private readonly shouldSweepLeftovers: boolean;
+  private systemServerIdentity: SystemServerIdentity | undefined;
   private readonly systemThemeReadyTimeoutInMilliseconds: number;
   private readonly vaultBasePath: string;
 
@@ -536,8 +626,10 @@ export class AppiumTransport implements ObsidianTransport {
     this.platform = config.platform;
     this.appId = config.appId ?? DEFAULT_APP_ID;
     this.appStartTimeoutInMilliseconds = config.appStartTimeoutInMilliseconds ?? DEFAULT_APP_START_POLL_TIMEOUT_IN_MILLISECONDS;
+    this.replaceSessionCallback = config.replaceSession;
     this.scriptTimeoutInMilliseconds = config.scriptTimeoutInMilliseconds ?? DEFAULT_EVAL_CAP_IN_MILLISECONDS;
     this.shouldSweepLeftovers = config.shouldSweepLeftovers ?? true;
+    this.systemServerIdentity = config.systemServerIdentity;
     this.systemThemeReadyTimeoutInMilliseconds = config.systemThemeReadyTimeoutInMilliseconds ?? DEFAULT_SYSTEM_THEME_READY_TIMEOUT_IN_MILLISECONDS;
     this.vaultBasePath = config.vaultBasePath ?? DEFAULT_VAULT_BASE_PATH[this.platform] ?? DEFAULT_ANDROID_VAULT_BASE_PATH;
     this.webviewTimeoutInMilliseconds = config.webviewTimeoutInMilliseconds ?? DEFAULT_WEBVIEW_POLL_TIMEOUT_IN_MILLISECONDS;
@@ -688,21 +780,11 @@ export class AppiumTransport implements ObsidianTransport {
   // eslint-disable-next-line typescript-dev-toolkit/params-options-name-match -- Permanent: `TransportEvalOptions` is one bag shared by the `evaluate` of both transports, so no per-owner name can satisfy both.
   public async evaluate(expression: string, _options: TransportEvalOptions): Promise<string> {
     try {
-      return await this.evaluateOnce(expression);
+      return await this.evaluateRetryingClosedWindow(expression);
     } catch (error: unknown) {
-      /*
-       * ChromeDriver answers `no such window` when the page it was attached to is gone, before it runs
-       * The script, so the closure never started and running it again is safe. An intent that brings
-       * Obsidian's activity back to the front (a share sheet, `am start`) leaves exactly that dead handle
-       * (AGENTS.md L81). So the window is re-attached and the eval retried ONCE, in place: failing this
-       * Eval and fixing only the next one made every caller write its own retry.
-       */
-      if (classifyWebViewProbeFailure(error) !== 'window-closed') {
-        throw error;
-      }
-
-      log(`[appium-transport] Eval found ChromeDriver's window closed; re-attaching the WebView and retrying once: ${errorToString(error)}`);
-      return await this.evaluateOnce(expression);
+      // Not retried: the closure may have run part of the way.
+      await this.throwIfFrameworkFailed(error, error instanceof EvalCapExceededError);
+      throw error;
     }
   }
 
@@ -715,7 +797,8 @@ export class AppiumTransport implements ObsidianTransport {
   public getSessionInfo(): AppiumSessionInfo {
     return {
       deviceId: this.deviceId,
-      sessionId: this.browser.sessionId
+      sessionId: this.browser.sessionId,
+      ...(this.systemServerIdentity !== undefined && { systemServerIdentity: this.systemServerIdentity })
     };
   }
 
@@ -726,8 +809,13 @@ export class AppiumTransport implements ObsidianTransport {
    */
   public async preflightCheck(_vaultPath: string): Promise<void> {
     log('[appium-transport] Running preflight check...');
-    await this.bringAppToForeground();
-    await this.ensureWebViewContext();
+    try {
+      await this.bringAppToForeground();
+      await this.ensureWebViewContext();
+    } catch (error: unknown) {
+      await this.throwIfFrameworkFailed(error, true);
+      throw error;
+    }
     log('[appium-transport] Preflight check passed.');
   }
 
@@ -807,64 +895,40 @@ export class AppiumTransport implements ObsidianTransport {
    * Obsidian enumerates at startup, so leaving them is what makes each failed
    * run slow the next one down.
    *
+   * When the Android framework restarts on the way, the session is replaced and the vault is registered once more
+   * (AGENTS.md L112). The vault's files are on the device's storage, which the restart does not touch.
+   *
    * @param vaultPath - The absolute path to the vault on the host machine.
    */
   public async registerVault(vaultPath: string): Promise<void> {
-    log(`[appium-transport] Registering vault: ${vaultPath}`);
-    const deviceVaultPath = this.getDeviceVaultPath(vaultPath);
+    try {
+      await this.registerVaultOnce(vaultPath);
+      return;
+    } catch (error: unknown) {
+      if (error instanceof PackageUpdateKillError) {
+        throw error;
+      }
 
-    // Push a minimal .obsidian directory so Obsidian recognizes it as a vault.
-    await this.pushObsidianMarker(deviceVaultPath);
+      const failure = await this.findFrameworkFailure({ shouldCheckActivityManager: true, shouldWaitForWatchdog: this.replaceSessionCallback !== undefined });
+      if (failure === null) {
+        throw error;
+      }
 
-    // A theme SystemUI applies later relaunches Obsidian's activity and replaces the WebView mid-test (L91).
-    await this.waitForSystemThemeSettled();
+      const frameworkError = new AndroidFrameworkFailureError({ cause: error, failure });
+      if (failure.kind !== 'restarted' || this.replaceSessionCallback === undefined) {
+        throw frameworkError;
+      }
 
-    // Switch to WebView and configure localStorage.
-    await this.bringAppToForeground();
-    await this.ensureWebViewContext();
+      log(`[appium-transport] ${frameworkError.message}\nThe run reported: ${errorToString(error)}\nReplacing the session and registering the vault once more.`);
+      await this.replaceSession(this.replaceSessionCallback);
+    }
 
-    // The reload below discards the page, and with it the guard's record of what it re-wrote.
-    await this.reportWriteLossRewrites();
-
-    // Invalidate before reload — the page will navigate and the WebView
-    // context may be temporarily unavailable during reload.
-    this.isInWebViewContext = false;
-
-    const stalePrefix = this.shouldSweepLeftovers ? `${this.vaultBasePath}${TEMP_VAULT_DIR_PREFIX}` : '';
-
-    const registrationPage = await this.browser.execute(
-      (path: string, prunePrefix: string) => {
-        let existing = JSON.parse(localStorage.getItem('mobile-external-vaults') ?? '[]') as string[];
-
-        if (prunePrefix) {
-          const stale = existing.filter((registered) => registered !== path && registered.startsWith(prunePrefix));
-          for (const registered of stale) {
-            localStorage.removeItem(`enable-plugin-${registered}`);
-          }
-          existing = existing.filter((registered) => !stale.includes(registered));
-        }
-
-        if (!existing.includes(path)) {
-          existing.push(path);
-        }
-        localStorage.setItem('mobile-external-vaults', JSON.stringify(existing));
-        localStorage.setItem('mobile-selected-vault', path);
-        localStorage.setItem(`enable-plugin-${path}`, 'true');
-        const page = `${location.href} (${document.readyState})`;
-        location.reload();
-        return page;
-      },
-      deviceVaultPath,
-      stalePrefix
-    );
-    // The registration lives in this page's storage, so which page took it is worth a line.
-    log(`[appium-transport] Registration written in page ${registrationPage}; reloading.`);
-
-    // Wait for reload + vault initialization, as two separately budgeted phases:
-    // The app's cold start first, then Obsidian's own work. See `waitForAppStarted`.
-    await this.waitForAppStarted(deviceVaultPath);
-    await this.waitForLayoutReady(deviceVaultPath);
-    await this.installWriteLossGuard();
+    try {
+      await this.registerVaultOnce(vaultPath);
+    } catch (error: unknown) {
+      await this.throwIfFrameworkFailed(error, true);
+      throw error;
+    }
   }
 
   /**
@@ -1138,6 +1202,32 @@ export class AppiumTransport implements ObsidianTransport {
   }
 
   /**
+   * Runs an eval, once more when it found ChromeDriver's window closed.
+   *
+   * @param expression - The JavaScript expression to evaluate.
+   * @returns The normalized result string.
+   */
+  private async evaluateRetryingClosedWindow(expression: string): Promise<string> {
+    try {
+      return await this.evaluateOnce(expression);
+    } catch (error: unknown) {
+      /*
+       * ChromeDriver answers `no such window` when the page it was attached to is gone, before it runs
+       * The script, so the closure never started and running it again is safe. An intent that brings
+       * Obsidian's activity back to the front (a share sheet, `am start`) leaves exactly that dead handle
+       * (AGENTS.md L81). So the window is re-attached and the eval retried ONCE, in place: failing this
+       * Eval and fixing only the next one made every caller write its own retry.
+       */
+      if (classifyWebViewProbeFailure(error) !== 'window-closed') {
+        throw error;
+      }
+
+      log(`[appium-transport] Eval found ChromeDriver's window closed; re-attaching the WebView and retrying once: ${errorToString(error)}`);
+      return await this.evaluateOnce(expression);
+    }
+  }
+
+  /**
    * Runs one Execute Script under the per-eval cap, raising {@link EvalCapExceededError} if it outlasts it.
    *
    * The cap covers the script ALONE — `ensureWebViewContext` and `ensureInputChannel` run before it,
@@ -1197,6 +1287,64 @@ export class AppiumTransport implements ObsidianTransport {
         clearTimeout(capTimer);
       }
     }
+  }
+
+  /**
+   * Finds out whether the Android framework failed since the session was created (AGENTS.md L112).
+   *
+   * A healthy framework costs one `adb shell` round-trip, two with
+   * {@link AppiumTransportFindFrameworkFailureParams.shouldCheckActivityManager}. Services that are missing mean a
+   * restart in progress, so that is polled until the new identity shows.
+   *
+   * @param params - What to ask, and how long to wait.
+   * @returns The failure, or `null` when none is proven.
+   */
+  private async findFrameworkFailure(params: AppiumTransportFindFrameworkFailureParams): Promise<FrameworkFailure | null> {
+    const { shouldCheckActivityManager, shouldWaitForWatchdog } = params;
+    const baseline = this.systemServerIdentity;
+    if (this.platform !== 'android' || baseline === undefined) {
+      return null;
+    }
+
+    const start = Date.now();
+    let deadline = start + FRAMEWORK_RESTART_SETTLE_TIMEOUT_IN_MILLISECONDS;
+    let isBlocked = false;
+
+    do {
+      const probe = await this.probeFramework();
+      if (probe === null) {
+        break;
+      }
+
+      const verdict = resolveFrameworkProbeVerdict({ baseline, probe });
+      if (verdict.kind === 'restarted') {
+        return {
+          kind: 'restarted',
+          logLine: parseSystemServerDeathLine(await this.queryDevice(SYSTEM_SERVER_DEATH_QUERY)),
+          restart: verdict
+        };
+      }
+
+      if (verdict.kind === 'ready') {
+        if (!shouldCheckActivityManager || !checkIsActivityManagerBlocked(await this.queryDevice(ACTIVITY_MANAGER_PROBE_SCRIPT))) {
+          return null;
+        }
+
+        if (!shouldWaitForWatchdog) {
+          return { kind: 'blocked' };
+        }
+
+        if (!isBlocked) {
+          isBlocked = true;
+          deadline = start + WATCHDOG_RESTART_TIMEOUT_IN_MILLISECONDS;
+          log(`[appium-transport] ActivityManager does not answer on device ${this.deviceId}; waiting for Android's watchdog to restart the framework...`);
+        }
+      }
+
+      await delay(FRAMEWORK_FAILURE_POLL_INTERVAL_IN_MILLISECONDS);
+    } while (Date.now() < deadline);
+
+    return isBlocked ? { kind: 'blocked' } : null;
   }
 
   /**
@@ -1349,6 +1497,17 @@ export class AppiumTransport implements ObsidianTransport {
       emptyDeviceRelativePaths: parseEmptyDeviceFiles({ deviceVaultPath, output }),
       getHostFileSize: async (relativePath) => getHostVaultFileSize(vaultPath, relativePath)
     });
+  }
+
+  /**
+   * Runs one framework probe.
+   *
+   * @returns The parsed probe, or `null` when the device did not answer.
+   */
+  private async probeFramework(): Promise<FrameworkProbe | null> {
+    const output = await this.queryDevice(buildFrameworkProbeScript());
+    // `adb` prints its own errors (`device offline`) into the output, so only what the script itself prints is an answer.
+    return output.includes('count=') ? parseFrameworkProbeOutput(output) : null;
   }
 
   /**
@@ -1515,6 +1674,25 @@ export class AppiumTransport implements ObsidianTransport {
   }
 
   /**
+   * Runs a read-only shell script on the device, for a diagnosis.
+   *
+   * @param script - The script.
+   * @returns What it printed, or `''` when the device did not answer.
+   */
+  private async queryDevice(script: string): Promise<string> {
+    try {
+      return await exec(['adb', '-s', this.deviceId, 'shell', script], {
+        isQuiet: true,
+        shouldIgnoreExitCode: true,
+        timeoutInMilliseconds: FRAMEWORK_PROBE_TIMEOUT_IN_MILLISECONDS
+      });
+    } catch (error: unknown) {
+      log(`[appium-transport] Device ${this.deviceId} did not answer a diagnosis query: ${errorToString(error)}`);
+      return '';
+    }
+  }
+
+  /**
    * Re-attaches ChromeDriver to a live page after the one it was attached to closed.
    *
    * Switching to `WEBVIEW_md.obsidian` again is not enough, and the retained logs show why: Appium treats a
@@ -1564,6 +1742,69 @@ export class AppiumTransport implements ObsidianTransport {
   }
 
   /**
+   * One attempt of {@link AppiumTransport.registerVault}.
+   *
+   * @param vaultPath - The absolute path to the vault on the host machine.
+   */
+  private async registerVaultOnce(vaultPath: string): Promise<void> {
+    log(`[appium-transport] Registering vault: ${vaultPath}`);
+    const deviceVaultPath = this.getDeviceVaultPath(vaultPath);
+
+    // Push a minimal .obsidian directory so Obsidian recognizes it as a vault.
+    await this.pushObsidianMarker(deviceVaultPath);
+
+    // A theme SystemUI applies later relaunches Obsidian's activity and replaces the WebView mid-test (L91).
+    await this.waitForSystemThemeSettled();
+
+    // Switch to WebView and configure localStorage.
+    await this.bringAppToForeground();
+    await this.ensureWebViewContext();
+
+    // The reload below discards the page, and with it the guard's record of what it re-wrote.
+    await this.reportWriteLossRewrites();
+
+    // Invalidate before reload — the page will navigate and the WebView
+    // context may be temporarily unavailable during reload.
+    this.isInWebViewContext = false;
+
+    const stalePrefix = this.shouldSweepLeftovers ? `${this.vaultBasePath}${TEMP_VAULT_DIR_PREFIX}` : '';
+
+    const registrationPage = await this.browser.execute(
+      (path: string, prunePrefix: string) => {
+        let existing = JSON.parse(localStorage.getItem('mobile-external-vaults') ?? '[]') as string[];
+
+        if (prunePrefix) {
+          const stale = existing.filter((registered) => registered !== path && registered.startsWith(prunePrefix));
+          for (const registered of stale) {
+            localStorage.removeItem(`enable-plugin-${registered}`);
+          }
+          existing = existing.filter((registered) => !stale.includes(registered));
+        }
+
+        if (!existing.includes(path)) {
+          existing.push(path);
+        }
+        localStorage.setItem('mobile-external-vaults', JSON.stringify(existing));
+        localStorage.setItem('mobile-selected-vault', path);
+        localStorage.setItem(`enable-plugin-${path}`, 'true');
+        const page = `${location.href} (${document.readyState})`;
+        location.reload();
+        return page;
+      },
+      deviceVaultPath,
+      stalePrefix
+    );
+    // The registration lives in this page's storage, so which page took it is worth a line.
+    log(`[appium-transport] Registration written in page ${registrationPage}; reloading.`);
+
+    // Wait for reload + vault initialization, as two separately budgeted phases:
+    // The app's cold start first, then Obsidian's own work. See `waitForAppStarted`.
+    await this.waitForAppStarted(deviceVaultPath);
+    await this.waitForLayoutReady(deviceVaultPath);
+    await this.installWriteLossGuard();
+  }
+
+  /**
    * Removes a vault directory from the device over `adb`, and CHECKS that it is
    * actually gone.
    *
@@ -1604,6 +1845,29 @@ export class AppiumTransport implements ObsidianTransport {
   }
 
   /**
+   * Replaces the session the framework ended, and forgets everything known about it.
+   *
+   * @param callback - Creates the new session.
+   */
+  private async replaceSession(callback: () => Promise<AppiumReplacementSession>): Promise<void> {
+    await this.disposeInputChannel();
+
+    // Best-effort and bounded: Appium may still hold the session, whose UiAutomator2 server would compete with the new one's.
+    const deletion = this.browser.deleteSession().catch((error: unknown) => {
+      log(`[appium-transport] Could not delete the replaced session: ${errorToString(error)}`);
+    });
+    await Promise.race([deletion, delay(REPLACED_SESSION_DELETE_TIMEOUT_IN_MILLISECONDS)]);
+
+    const { browser, systemServerIdentity } = await callback();
+    this.browser = browser;
+    this.systemServerIdentity = systemServerIdentity;
+    this.isInputChannelUnavailable = false;
+    this.isInWebViewContext = false;
+    this.isRecoveringFromCapOverrun = false;
+    this.isWebViewWindowStale = false;
+  }
+
+  /**
    * Logs the files the write-loss guard re-wrote since the last report, so a run
    * never hides that it needed one. Best-effort, like the guard itself.
    */
@@ -1629,6 +1893,25 @@ export class AppiumTransport implements ObsidianTransport {
     } catch (error: unknown) {
       log(`[appium-transport] Could not snapshot the page after the startup timeout: ${errorToString(error)}`);
       return null;
+    }
+  }
+
+  /**
+   * Throws {@link AndroidFrameworkFailureError} when the Android framework is behind a failure. Otherwise returns, and
+   * the caller reports the error it has.
+   *
+   * @param error - What the run reported.
+   * @param shouldCheckActivityManager - Whether a framework that is only blocked could explain the error.
+   * @throws AndroidFrameworkFailureError when the framework restarted or is blocked.
+   */
+  private async throwIfFrameworkFailed(error: unknown, shouldCheckActivityManager: boolean): Promise<void> {
+    if (error instanceof PackageUpdateKillError) {
+      return;
+    }
+
+    const failure = await this.findFrameworkFailure({ shouldCheckActivityManager, shouldWaitForWatchdog: false });
+    if (failure !== null) {
+      throw new AndroidFrameworkFailureError({ cause: error, failure });
     }
   }
 

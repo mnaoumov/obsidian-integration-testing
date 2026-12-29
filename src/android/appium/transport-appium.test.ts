@@ -12,9 +12,12 @@ import {
 
 import type { AppReadyAfterWindowRecoveryProbe } from '../app-ready-after-window-recovery.ts';
 import type { StartupProbeResult } from '../app-startup-progress.ts';
+import type { SystemServerIdentity } from '../framework-readiness.ts';
 import type { ProbeMobileVaultStartupParams } from '../mobile-vault-startup.ts';
 import type { GzipTarForToyboxParams } from '../tar-checksum.ts';
+import type { AppiumTransportConfig } from './transport-appium.ts';
 
+import { EvalCapExceededError } from '../../eval/eval-cap-exceeded-error.ts';
 import { log } from '../../log.ts';
 import { noopAsync } from '../../noop.ts';
 import { strictProxy } from '../../strict-proxy.ts';
@@ -24,6 +27,15 @@ import {
   installAndroidWriteLossGuard
 } from '../android-write-loss-guard.ts';
 import { probeAppReadyAfterWindowRecovery } from '../app-ready-after-window-recovery.ts';
+import {
+  ACTIVITY_MANAGER_PROBE_SCRIPT,
+  AndroidFrameworkFailureError,
+  SYSTEM_SERVER_DEATH_QUERY
+} from '../framework-failure.ts';
+import {
+  buildFrameworkProbeScript,
+  FRAMEWORK_SERVICE_NAMES
+} from '../framework-readiness.ts';
 import { snapshotMobileVaultPicker } from '../mobile-vault-picker-snapshot.ts';
 import { probeMobileVaultStartup } from '../mobile-vault-startup.ts';
 import {
@@ -1111,5 +1123,179 @@ describe('AppiumTransport.evaluate', () => {
     expect(mockBrowser.execute).toHaveBeenCalledTimes(1);
     // The context switch only: no recovery.
     expect(mockBrowser.switchToWindow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AppiumTransport when the Android framework fails', () => {
+  const FIRST: SystemServerIdentity = { count: 1, kind: 'start-count', uptime: '9000' };
+  const SECOND: SystemServerIdentity = { count: 2, kind: 'start-count', uptime: '193000' };
+  const SERVICES = FRAMEWORK_SERVICE_NAMES.map((name) => `Service ${name}: found`).join('\n');
+  const HEALTHY = `count=1\nuptime=9000\npid=624\n${SERVICES}`;
+  const DYING = 'count=1\nuptime=9000\npid=\nService settings: not found';
+  const RESTARTED = `count=2\nuptime=193000\npid=2214\n${SERVICES}`;
+  const DEATH_LINE = '12-28 22:36:31.683   624   655 W Watchdog: *** WATCHDOG KILLING SYSTEM PROCESS: Blocked in monitor';
+  const BLOCKED = '*** SERVICE \'activity\' DUMP TIMEOUT (5000ms) EXPIRED ***';
+  const SESSION_GONE = new Error('A session is either terminated or not started');
+  const EVAL_OPTIONS = { cwd: '/tmp' };
+
+  let mockBrowser: MockBrowser;
+
+  interface DeviceAnswers {
+    readonly activityManager?: string;
+    readonly probes: readonly string[];
+  }
+
+  /**
+   * Answers the diagnosis queries; the last framework probe repeats.
+   */
+  function answerDevice(answers: DeviceAnswers): void {
+    let probeIndex = 0;
+    mockExec.mockReset().mockImplementation(async (command) => {
+      await noopAsync();
+      if (command.includes(buildFrameworkProbeScript())) {
+        const answer = answers.probes[Math.min(probeIndex, answers.probes.length - 1)];
+        probeIndex++;
+        return answer ?? '';
+      }
+      if (command.includes(ACTIVITY_MANAGER_PROBE_SCRIPT)) {
+        return answers.activityManager ?? 'ACTIVITY MANAGER LRU PROCESSES';
+      }
+      return command.includes(SYSTEM_SERVER_DEATH_QUERY) ? DEATH_LINE : '';
+    });
+  }
+
+  function createTransport(config: Partial<AppiumTransportConfig> = {}): AppiumTransport {
+    return new AppiumTransport({
+      browser: strictProxy<Browser>(mockBrowser),
+      deviceId: 'emulator-5554',
+      platform: 'android',
+      systemServerIdentity: FIRST,
+      ...config
+    });
+  }
+
+  function endSessionDuringStartup(browser: MockBrowser): void {
+    browser.execute.mockResolvedValueOnce([]).mockResolvedValueOnce(undefined).mockRejectedValue(SESSION_GONE);
+  }
+
+  beforeEach(() => {
+    mockBrowser = createMockBrowser();
+    vi.mocked(log).mockClear();
+  });
+
+  it('names the restart and the watchdog line when an eval loses its session', async () => {
+    answerDevice({ probes: [DYING, RESTARTED] });
+    mockBrowser.execute.mockRejectedValue(SESSION_GONE);
+
+    const error = await createTransport().evaluate('1', EVAL_OPTIONS).catch((evalError: unknown) => evalError);
+    expect(error).toBeInstanceOf(AndroidFrameworkFailureError);
+    expect((error as Error).message).toContain('start count 1 -> 2');
+    expect((error as Error).message).toContain(DEATH_LINE);
+    expect((error as Error).cause).toBe(SESSION_GONE);
+    expect(mockBrowser.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('names a blocked framework when an eval outlasts its cap', async () => {
+    answerDevice({ activityManager: BLOCKED, probes: [HEALTHY] });
+    mockBrowser.execute.mockReturnValue(
+      new Promise(() => {
+        // Never settles, as an Execute Script on a blocked guest.
+      })
+    );
+
+    const error = await createTransport({ scriptTimeoutInMilliseconds: 10 }).evaluate('1', EVAL_OPTIONS).catch((evalError: unknown) => evalError);
+    expect(error).toBeInstanceOf(AndroidFrameworkFailureError);
+    expect((error as Error).message).toContain('The Android framework is blocked');
+    expect((error as Error).cause).toBeInstanceOf(EvalCapExceededError);
+  });
+
+  it('blames the closure for the cap when the framework is healthy', async () => {
+    answerDevice({ probes: [HEALTHY] });
+    mockBrowser.execute.mockReturnValue(
+      new Promise(() => {
+        // Never settles.
+      })
+    );
+
+    await expect(createTransport({ scriptTimeoutInMilliseconds: 10 }).evaluate('1', EVAL_OPTIONS)).rejects.toThrow(EvalCapExceededError);
+  });
+
+  it.each([
+    ['the framework is healthy', HEALTHY],
+    ['the device does not answer', 'error: device offline']
+  ])('reports an eval error as it came when %s', async (_name, probe) => {
+    answerDevice({ probes: [probe] });
+    mockBrowser.execute.mockRejectedValue(SESSION_GONE);
+
+    await expect(createTransport().evaluate('1', EVAL_OPTIONS)).rejects.toBe(SESSION_GONE);
+  });
+
+  it('names the restart when the preflight check fails', async () => {
+    answerDevice({ probes: [RESTARTED] });
+    mockBrowser.queryAppState.mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+    await expect(createTransport().preflightCheck('/tmp/my-vault')).rejects.toThrow(AndroidFrameworkFailureError);
+  });
+
+  it('replaces the session and registers the vault once more after a restart', async () => {
+    answerDevice({ probes: [RESTARTED] });
+    endSessionDuringStartup(mockBrowser);
+    mockBrowser.deleteSession.mockRejectedValue(SESSION_GONE);
+    const replacement = createMockBrowser();
+    replacement.execute.mockResolvedValue(STARTED_PROBE);
+    const replaceSession = vi.fn().mockResolvedValue({
+      browser: strictProxy<Browser>({ ...replacement, sessionId: 'second' }),
+      systemServerIdentity: SECOND
+    });
+    const transport = createTransport({ replaceSession });
+
+    await transport.registerVault('/tmp/my-vault');
+
+    expect(replaceSession).toHaveBeenCalledTimes(1);
+    expect(mockBrowser.deleteSession).toHaveBeenCalledTimes(1);
+    expect(transport.getSessionInfo()).toEqual({ deviceId: 'emulator-5554', sessionId: 'second', systemServerIdentity: SECOND });
+    await transport.dispose();
+    expect(replacement.deleteSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces the session only once', async () => {
+    answerDevice({ probes: [RESTARTED] });
+    endSessionDuringStartup(mockBrowser);
+    const replacement = createMockBrowser();
+    endSessionDuringStartup(replacement);
+    // The replacement's own framework restarted too, as far as its identity says.
+    const replaceSession = vi.fn().mockResolvedValue({ browser: strictProxy<Browser>(replacement), systemServerIdentity: FIRST });
+
+    await expect(createTransport({ replaceSession }).registerVault('/tmp/my-vault')).rejects.toThrow(AndroidFrameworkFailureError);
+    expect(replaceSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the watchdog when the setup finds the framework blocked', async () => {
+    answerDevice({ activityManager: BLOCKED, probes: [HEALTHY, HEALTHY, RESTARTED] });
+    endSessionDuringStartup(mockBrowser);
+    const replacement = createMockBrowser();
+    replacement.execute.mockResolvedValue(STARTED_PROBE);
+    const replaceSession = vi.fn().mockResolvedValue({ browser: strictProxy<Browser>(replacement), systemServerIdentity: SECOND });
+
+    await createTransport({ replaceSession }).registerVault('/tmp/my-vault');
+
+    expect(replaceSession).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(log)).toHaveBeenCalledWith(expect.stringContaining('waiting for Android\'s watchdog'));
+  });
+
+  it('fails the setup at once, with its own error, when the framework is healthy', async () => {
+    answerDevice({ probes: [HEALTHY] });
+    endSessionDuringStartup(mockBrowser);
+    const replaceSession = vi.fn();
+
+    await expect(createTransport({ replaceSession }).registerVault('/tmp/my-vault')).rejects.toThrow('The Appium session ended while waiting for phase "app-start"');
+    expect(replaceSession).not.toHaveBeenCalled();
+  });
+
+  it('names the restart without a retry when the session belongs to another process', async () => {
+    answerDevice({ probes: [RESTARTED] });
+    endSessionDuringStartup(mockBrowser);
+
+    await expect(createTransport().registerVault('/tmp/my-vault')).rejects.toThrow(AndroidFrameworkFailureError);
   });
 });

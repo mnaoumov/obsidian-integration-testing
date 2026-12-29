@@ -156,6 +156,15 @@ On an emulator it started, the harness prevents this by running `adb shell pm di
 
 The harness never changes a phone or an emulator you booted yourself, so run the `disable-user` command there if you see this error.
 
+### "The Android framework restarted while the run was using it"
+
+Android's watchdog kills `system_server`, the process behind the whole framework, when it is blocked for about a minute. Obsidian and the Appium session die with it. The usual cause is a guest that gets too little CPU, so look at the [emulator's CPU budget](#emulator-cpu-budget) and at what else the host was doing.
+
+- **While a vault is being registered**, the harness repairs it: it waits for the framework, creates a new session and registers the vault once more. The log names the restart. A second restart fails the setup.
+- **In a test**, nothing is retried, because the test may have run part of the way. The error names the restart and quotes the watchdog's log line. The rest of the run fails with the same error, so start the run again.
+
+"The Android framework is blocked" is the same problem seen before the watchdog acted.
+
 ### An emulator left running by an earlier run
 
 The harness stops every emulator it starts, and it records each one in a small marker file under `<tmpdir>/obsidian-integration-testing/<avd>.emulator.json` until that stop is verified. A run that dies before stopping its emulator (killed, or ended from a test worker whose teardown never ran) therefore leaves a marked leftover, and the next Android run deals with it:
