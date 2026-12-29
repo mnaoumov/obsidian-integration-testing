@@ -16,9 +16,13 @@ import {
 } from './kill-process-tree.ts';
 import {
   buildHostPortOwnerQuery,
-  listPortOwnerPids
+  listPortOwnerPids,
+  PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS
 } from './port-owner-query.ts';
 import { checkIsProcessAlive } from './process-liveness.ts';
+
+// Room for the port queries of one test at their full budget, and for the kill.
+const TEST_TIMEOUT_IN_MILLISECONDS = PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS * 3;
 
 it('releases an owned listener while the harness event loop keeps running', async () => {
   const child = spawn(process.execPath, [
@@ -28,7 +32,6 @@ it('releases an owned listener while the harness event loop keeps running', asyn
     server.listen(0, '127.0.0.1', () => console.log(server.address().port));
   `
   ], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  const QUERY_TIMEOUT_IN_MILLISECONDS = 5000;
   const HEARTBEAT_INTERVAL_IN_MILLISECONDS = 1;
   try {
     const port = await new Promise<number>((resolve, reject) => {
@@ -48,7 +51,7 @@ it('releases an owned listener while the harness event loop keeps running', asyn
         failures.push(message);
       },
       port,
-      timeoutInMilliseconds: QUERY_TIMEOUT_IN_MILLISECONDS
+      timeoutInMilliseconds: PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS
     };
     expect(await listPortOwnerPids(params)).toContain(pid);
     let heartbeatCount = 0;
@@ -69,11 +72,10 @@ it('releases an owned listener while the harness event loop keeps running', asyn
       killProcessTree(child);
     }
   }
-});
+}, TEST_TIMEOUT_IN_MILLISECONDS);
 
 // A CDP client (the test runner) holds a socket on the instance's port. Listing it as an owner made the teardown kill its own runner on Linux.
 it('lists only the listener, never a client of the port', async () => {
-  const QUERY_TIMEOUT_IN_MILLISECONDS = 5000;
   const listener = spawn(process.execPath, [
     '-e',
     `
@@ -107,7 +109,7 @@ it('lists only the listener, never a client of the port', async () => {
         failures.push(message);
       },
       port,
-      timeoutInMilliseconds: QUERY_TIMEOUT_IN_MILLISECONDS
+      timeoutInMilliseconds: PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS
     });
     expect(failures).toEqual([]);
     expect(pids).toEqual([listener.pid]);
@@ -122,7 +124,7 @@ it('lists only the listener, never a client of the port', async () => {
       }
     }
   }
-});
+}, TEST_TIMEOUT_IN_MILLISECONDS);
 
 async function readFirstLine(child: ChildProcess): Promise<string> {
   return new Promise<string>((resolve, reject) => {

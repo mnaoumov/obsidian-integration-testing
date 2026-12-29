@@ -15,6 +15,7 @@ const JEST_TEST_FILES = 'src/**/*.jest.test.ts';
 // at all, and left `scripts/version.ts` with nowhere to put a regression test at all.
 const SCRIPTS_TEST_FILES = 'scripts/**/*.test.ts';
 const BIG_TIMEOUT_IN_MILLISECONDS = 30_000;
+const HOOK_TIMEOUT_IN_MILLISECONDS = 120_000;
 
 // Vitest 4 projects do NOT inherit the root-level `test` options, so a project that omits `testTimeout`
 // silently runs on the built-in 5000 ms default. That is how the release gate went flaky: every
@@ -24,7 +25,12 @@ const BIG_TIMEOUT_IN_MILLISECONDS = 30_000;
 // cannot: v8 coverage instrumentation, measured at ~2.2x on this project, and the CPU contention of a busy
 // machine. Suites that are genuinely slow in their own right — rendering an OG image with satori + resvg,
 // building a ts-morph Project over the whole `tsconfig.json` — sit comfortably inside it.
-const SHARED_TEST_DEFAULTS = { testTimeout: BIG_TIMEOUT_IN_MILLISECONDS };
+// Hooks have a default of their own, 10 s, which an `afterAll` that only disposes an owned instance outran on
+// a loaded machine, so their budget is spread the same way.
+const SHARED_TEST_DEFAULTS = {
+  hookTimeout: HOOK_TIMEOUT_IN_MILLISECONDS,
+  testTimeout: BIG_TIMEOUT_IN_MILLISECONDS
+};
 
 // The owned-instance worker-attach regression suite runs in its own project: it
 // owns the instance in the global setup and evals from a worker (every other

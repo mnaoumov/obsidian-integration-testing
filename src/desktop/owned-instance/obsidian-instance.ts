@@ -34,7 +34,8 @@ import {
 } from '../../process/kill-process-tree.ts';
 import {
   listPortOwnerPids,
-  listPortOwnerPidsSync
+  listPortOwnerPidsSync,
+  PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS
 } from '../../process/port-owner-query.ts';
 import { attachProcessCapture } from '../../process/process-capture.ts';
 import { checkIsProcessAlive } from '../../process/process-liveness.ts';
@@ -136,8 +137,6 @@ const DEFAULT_CDP_HOST = '127.0.0.1';
 const CDP_READY_POLL_INTERVAL_IN_MILLISECONDS = 1000;
 const CDP_READY_TIMEOUT_IN_MILLISECONDS = 60_000;
 const OBSIDIAN_OUTPUT_TAIL_MAX_LENGTH = 8000;
-// Both normal async cleanup and the synchronous process-exit fallback use a bounded query.
-const PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS = 5000;
 
 interface CdpTarget {
   readonly type: string;

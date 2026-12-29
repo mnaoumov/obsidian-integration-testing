@@ -95,6 +95,7 @@ import {
 import { shouldTearDownVaultWindow } from '../vault/vault-teardown-verdict.ts';
 import { CdpCommandTimeoutError } from './cdp-command-timeout-error.ts';
 import { resolveCdpEvaluateResult } from './cdp-evaluate-response.ts';
+import { CdpSocketClosedError } from './cdp-socket-closed-error.ts';
 import { resolveAsarFallback } from './compatibility/asar-fallback-detection.ts';
 import { resolveAsarFallbackAction } from './compatibility/compatibility-options.ts';
 import { resolveElectronCompatibility } from './compatibility/electron-compatibility.ts';
@@ -108,6 +109,7 @@ import { ConfigDirectoryFallbackError } from './config-directory-fallback-error.
 import { DISMISS_TRUST_DIALOG_EXPR } from './dismiss-trust-dialog.ts';
 import { buildMobileLayoutOverridePayload } from './mobile-layout-options.ts';
 import { buildReleaseCliPipeExpression } from './owned-instance/cli-pipe.ts';
+import { resolveClosedSocketError } from './owned-instance/closed-socket-cause.ts';
 import { DETERMINISTIC_RASTER_LAUNCH_FLAGS } from './owned-instance/deterministic-raster.ts';
 import {
   describeFirstFrameWait,
@@ -780,10 +782,10 @@ export class DesktopCdpTransport implements ObsidianTransport {
    */
   // eslint-disable-next-line typescript-dev-toolkit/params-options-name-match -- Permanent: `TransportEvalOptions` is one bag shared by the `evaluate` of both transports, so no per-owner name can satisfy both.
   public async evaluate(expression: string, options: TransportEvalOptions): Promise<string> {
-    const ws = await this.ensureConnection(options.cwd);
     let response;
 
     try {
+      const ws = await this.ensureConnection(options.cwd);
       response = await this.sendCommand(ws, 'Runtime.evaluate', {
         awaitPromise: true,
         expression,
@@ -801,6 +803,17 @@ export class DesktopCdpTransport implements ObsidianTransport {
           cause: error,
           optionName: 'commandTimeoutInMilliseconds',
           transportName: 'desktop (CDP)'
+        });
+      }
+
+      if (error instanceof CdpSocketClosedError && this.checkIsOwnedInstance()) {
+        throw await resolveClosedSocketError({
+          closedSocketError: error,
+          nowInMilliseconds: Date.now,
+          probe: async () => {
+            await this.getPageTargets();
+          },
+          sleep: delay
         });
       }
 
@@ -1326,7 +1339,17 @@ ull.
    * @returns `true` when the instance's windows must stay off-screen and without the OS focus.
    */
   private checkIsHiddenInstance(): boolean {
-    return (this.ownedConfig !== undefined || this.isHarnessOwnedInstance) && shouldHideObsidianApp(this.isObsidianAppVisible);
+    return this.checkIsOwnedInstance() && shouldHideObsidianApp(this.isObsidianAppVisible);
+  }
+
+  /**
+   * Whether the harness owns the instance this transport drives: launched here, or
+   * launched by the process that told this worker to attach.
+   *
+   * @returns `true` when nothing but the harness's instance may hold the CDP port.
+   */
+  private checkIsOwnedInstance(): boolean {
+    return this.ownedConfig !== undefined || this.isHarnessOwnedInstance;
   }
 
   /**
@@ -1733,7 +1756,7 @@ ull.
        * foreign Obsidian that is simply not running, which `ensureObsidianRunning`
        * handles by starting one; that path must keep seeing the raw failure.
        */
-      if ((this.ownedConfig || this.isHarnessOwnedInstance) && !(error instanceof DOMException && error.name === 'TimeoutError')) {
+      if (this.checkIsOwnedInstance() && !(error instanceof DOMException && error.name === 'TimeoutError')) {
         throw this.buildOwnedInstanceExitedError();
       }
       throw error;
@@ -1798,7 +1821,7 @@ ull.
      * Was then reported as a closure that outran it (measured 2026-11-11 in the instance-death suite).
      */
     ws.addEventListener('close', ($event: CloseEvent): void => {
-      const error = new Error(`CDP socket closed (code ${String($event.code)}) before the command was answered`);
+      const error = new CdpSocketClosedError(`CDP socket closed (code ${String($event.code)}) before the command was answered`);
       const waitingCommands = [...pendingCommands.values()];
       pendingCommands.clear();
       for (const waitingCommand of waitingCommands) {
@@ -2569,7 +2592,7 @@ ull.
         // A socket that is already closing or closed fires no further `close` for this command and silently drops the send.
         clearTimeout(timeout);
         pendingCommands.delete(id);
-        reject(new Error(`CDP socket is not open (readyState ${String(ws.readyState)}); ${method} was not sent`));
+        reject(new CdpSocketClosedError(`CDP socket is not open (readyState ${String(ws.readyState)}); ${method} was not sent`));
         return;
       }
 

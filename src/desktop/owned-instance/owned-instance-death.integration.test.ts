@@ -21,6 +21,7 @@ import {
   it
 } from 'vitest';
 
+import { EvalCapExceededError } from '../../eval/eval-cap-exceeded-error.ts';
 import { evalInObsidian } from '../../eval/eval-in-obsidian.ts';
 import { readOwnedInstanceExitMarker } from './owned-instance-exit-marker.ts';
 import { OwnedInstanceExitedError } from './owned-instance-exited-error.ts';
@@ -35,34 +36,43 @@ const TEST_TIMEOUT_IN_MILLISECONDS = DEATH_REPORT_TIMEOUT_IN_MILLISECONDS + 30_0
 const DEATH_REPORT_POLL_INTERVAL_IN_MILLISECONDS = 250;
 
 /**
- * Asks the renderer to destroy its own window, which — being the only one —
- * quits the app.
+ * Destroys the renderer's own window, which — being the only one — quits the
+ * app, and stays in flight until that happens.
  *
- * `destroyCurrentWindow` schedules the destroy behind a timeout and resolves
- * immediately, so this eval returns normally and the instance dies just after
- * it: exactly the shape of the mid-run death, where a call that succeeded is
- * followed by a call with nothing to talk to.
+ * The eval that is running when the instance goes is the first to learn of the
+ * death, and its socket closes before the process that owns the instance has
+ * recorded the exit. A closure that returned right after scheduling the destroy
+ * raced it instead: on a loaded machine its reply was lost too, and the raw
+ * closed-socket error failed this suite.
+ *
+ * @returns What the eval in flight was told.
  */
-async function scheduleInstanceDeath(): Promise<void> {
-  await evalInObsidian({
-    /* v8 ignore start -- Evaluated inside Obsidian, not in the coverage-instrumented process. */
-    async callback(): Promise<string> {
-      interface IntegrationTestingNamespace {
-        readonly destroyCurrentWindow: () => Promise<void>;
-      }
-      interface IntegrationTestingHolder {
-        readonly __obsidianIntegrationTesting: IntegrationTestingNamespace;
-      }
+async function dieWithEvalInFlight(): Promise<unknown> {
+  try {
+    await evalInObsidian({
+      /* v8 ignore start -- Evaluated inside Obsidian, not in the coverage-instrumented process. */
+      async callback(): Promise<void> {
+        interface IntegrationTestingNamespace {
+          readonly destroyCurrentWindow: () => Promise<void>;
+        }
+        interface IntegrationTestingHolder {
+          readonly __obsidianIntegrationTesting: IntegrationTestingNamespace;
+        }
 
-      // eslint-disable-next-line no-restricted-syntax -- Approved double cast: `__obsidianIntegrationTesting` is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
-      const holder = globalThis as unknown as IntegrationTestingHolder;
-      // Resolves once the destroy is SCHEDULED (it is queued behind a timeout),
-      // so this eval still returns normally and the death lands just after it.
-      await holder.__obsidianIntegrationTesting.destroyCurrentWindow();
-      return 'scheduled';
-    }
-    /* v8 ignore stop */
-  });
+        const LONGER_THAN_THE_CAP_IN_MILLISECONDS = 60_000;
+        // eslint-disable-next-line no-restricted-syntax -- Approved double cast: `__obsidianIntegrationTesting` is our internal Window augmentation, intentionally kept local (not declared globally) to avoid leaking into consumer types.
+        const holder = globalThis as unknown as IntegrationTestingHolder;
+        await holder.__obsidianIntegrationTesting.destroyCurrentWindow();
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, LONGER_THAN_THE_CAP_IN_MILLISECONDS);
+        });
+      }
+      /* v8 ignore stop */
+    });
+  } catch (error: unknown) {
+    return error;
+  }
+  throw new Error('The eval in flight was answered, so the instance outlived its own window.');
 }
 
 /**
@@ -101,7 +111,12 @@ describe('a harness-owned instance that dies mid-run', () => {
   it('should report the death by name and with its exit code, not as a refused connection', async () => {
     await expect(evalInObsidian({ callback: () => 'alive' })).resolves.toBe('alive');
 
-    await scheduleInstanceDeath();
+    const inFlightError = await dieWithEvalInFlight();
+    // Under load the instance can take longer to exit than one eval may run, and then the cap is what ended it.
+    if (!(inFlightError instanceof EvalCapExceededError)) {
+      expect(inFlightError).toBeInstanceOf(OwnedInstanceExitedError);
+    }
+
     const error = await waitForReportedDeath();
 
     expect(error).toBeInstanceOf(OwnedInstanceExitedError);

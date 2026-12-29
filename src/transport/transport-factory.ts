@@ -253,7 +253,8 @@ import {
 import {
   buildHostPortOwnerQuery,
   listPortOwnerPidsSync,
-  parsePortOwnerPids
+  parsePortOwnerPids,
+  PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS
 } from '../process/port-owner-query.ts';
 import {
   appendProcessOutputTail,
@@ -374,17 +375,6 @@ const NETWORK_READY_POLL_INTERVAL_IN_MILLISECONDS = 2000;
 const NEW_COMMAND_TIMEOUT_IN_SECONDS = 300;
 // The W3C default, restated for the same reason as the implicit wait above.
 const PAGE_LOAD_TIMEOUT_IN_MILLISECONDS = 300_000;
-/*
- * The port query's own budget, held apart from the whole-host process listing's
- * even though both run in the same contended window. It used to borrow
- * `HOST_PROCESS_QUERY_TIMEOUT_IN_MILLISECONDS`, which was fine while that was
- * also 30s — but that one was raised to 120s on a measurement of `tasklist`
- * walking ~540 processes, and `netstat -ano` / `lsof -ti` does nothing of the
- * kind. Inheriting a 4x rise on somebody else's evidence is how a budget stops
- * meaning anything, and this one gates the teardown escalation for the Appium
- * server rather than the emulator.
- */
-const PORT_OWNER_QUERY_TIMEOUT_IN_MILLISECONDS = 30_000;
 const SERVER_INSTALL_TIMEOUT_IN_MILLISECONDS = 120_000;
 const SERVER_LAUNCH_TIMEOUT_IN_MILLISECONDS = 120_000;
 /*
