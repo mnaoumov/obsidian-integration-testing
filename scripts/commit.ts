@@ -4,4 +4,4 @@ import { execFromRoot } from '@mnaoumov/typescript-dev-toolkit/root';
 
 exitIfScriptDisabled();
 
-await execFromRoot(resolveToolCommand({ tool: 'czg' }));
+await execFromRoot(resolveToolCommand({ tool: 'czg' }), { isInteractive: true });
