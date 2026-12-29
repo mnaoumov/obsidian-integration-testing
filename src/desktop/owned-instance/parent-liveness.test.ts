@@ -295,7 +295,24 @@ describe('buildParentLivenessWatchdogExpression', () => {
     expect(destroy).not.toHaveBeenCalled();
   });
 
-  it('should destroy the window once every probe is refused', () => {
+  it('should end the whole instance, not only its own window, once every probe is refused', () => {
+    vi.useFakeTimers();
+    const { destroy, sockets, windowClose, windowStub } = createWatchdogWindowStub();
+    const exit = vi.fn();
+    windowStub['electron'] = { remote: { app: { exit } } };
+
+    evaluateWatchdog(windowStub);
+    sockets[0]?.fire('connect');
+    sockets[0]?.fire('close');
+    expect(exit).not.toHaveBeenCalled();
+    refuseEveryProbe(sockets);
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+    expect(destroy).not.toHaveBeenCalled();
+    expect(windowClose).not.toHaveBeenCalled();
+  });
+
+  it('should destroy its own window once every probe is refused and the main process is out of reach', () => {
     vi.useFakeTimers();
     const { connectSpy, destroy, sockets, windowStub } = createWatchdogWindowStub();
 
