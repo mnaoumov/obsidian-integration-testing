@@ -70,6 +70,7 @@
     "edgedriver",
     "EEXIST",
     "EISDIR",
+    "endgroup",
     "ENOBUFS",
     "ENOENT",
     "EPERM",
