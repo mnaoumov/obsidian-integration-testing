@@ -142,6 +142,7 @@ import {
   buildQuitTrailExpression,
   getQuitTrailPath
 } from './owned-instance/quit-trail.ts';
+import { buildReloadGuardExpression } from './owned-instance/reload-guard.ts';
 import {
   buildEnableCommunityPluginsAndReloadExpression,
   checkShouldReloadForStartupPlugins,
@@ -552,6 +553,11 @@ export class DesktopCdpTransport implements ObsidianTransport {
   private readonly preRegisteredVaultPaths = new Set<string>();
   // Releases the persistent profile's lock; set while an owned instance holds one.
   private releasePersistentProfileLock: (() => void) | undefined;
+  /**
+   * The script that arms the owned instance's page guards again after a reload, set once the first document is
+   * armed. A registered script dies with the connection that registered it, so each new connection asks again.
+   */
+  private reloadGuardExpression: string | undefined;
   // Puts back the persistent profile's held-aside updater state; set while a run holds it.
   private restorePersistentProfileUpdates: (() => void) | undefined;
   /**
@@ -1271,6 +1277,24 @@ ull.
   }
 
   /**
+   * Arms the quit trail and the watchdog in the documents the window loads from
+   * now on (see `reload-guard.ts`), since a reload drops both. Best-effort, like them.
+   *
+   * @param vaultPath - The vault whose window to arm.
+   * @param userDataDirectory - The owned instance's user-data directory, where the trail is kept.
+   * @param parentLivenessPort - The loopback port the renderer should connect back to.
+   */
+  private async armReloadGuard(vaultPath: string, userDataDirectory: string, parentLivenessPort: number): Promise<void> {
+    try {
+      const ws = await this.ensureConnection(vaultPath);
+      this.reloadGuardExpression = buildReloadGuardExpression({ parentLivenessPort, quitTrailPath: getQuitTrailPath(userDataDirectory) });
+      await this.registerReloadGuard(ws);
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not set the page up to arm its guards after a reload (non-fatal): ${errorToString(error)}`);
+    }
+  }
+
+  /**
    * Verifies the ready vault is actually using the requested config folder,
    * throwing {@link ConfigDirectoryFallbackError} when it is not.
    *
@@ -1574,6 +1598,7 @@ ull.
     this.activeVaultPath = vaultPath;
     await this.emulatePageFocus(this.ws, vaultPath);
     await this.hidePopouts(this.ws);
+    await this.registerReloadGuard(this.ws);
     const viewport = this.viewportOverrides.get(vaultPath);
     if (viewport) {
       await this.sendCommand(this.ws, 'Emulation.setDeviceMetricsOverride', buildMobileLayoutOverridePayload(viewport));
@@ -1913,6 +1938,7 @@ ull.
     const previousCdpUrl = this.cdpUrl;
     await this.ownedInstance.killAsync();
     this.ownedInstance = undefined;
+    this.reloadGuardExpression = undefined;
     await this.waitForInstanceExit(previousCdpUrl);
   }
 
@@ -2319,6 +2345,33 @@ ull.
   }
 
   /**
+   * Registers the script that arms the page guards in every later document of the
+   * window, while this connection is open. A no-op until {@link armReloadGuard}
+   * set the script. Best-effort: a failure is logged, never thrown.
+   *
+   * @param ws - The connection to the vault's window.
+   */
+  private async registerReloadGuard(ws: WebSocket): Promise<void> {
+    if (this.reloadGuardExpression === undefined) {
+      return;
+    }
+    try {
+      const responses = [
+        // Chromium runs the script below in a new document only while the page domain is on.
+        await this.sendCommand(ws, 'Page.enable', {}),
+        await this.sendCommand(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: this.reloadGuardExpression })
+      ];
+      for (const response of responses) {
+        if (response.error) {
+          log(`[cdp-transport] Could not set the page up to arm its guards after a reload (non-fatal): ${response.error.message}`);
+        }
+      }
+    } catch (error: unknown) {
+      log(`[cdp-transport] Could not set the page up to arm its guards after a reload (non-fatal): ${errorToString(error)}`);
+    }
+  }
+
+  /**
    * Launches and connects to a harness-owned, isolated Obsidian instance for a
    * vault: provisions the asar (if any), pre-seeds the isolated `obsidian.json`
    * so the vault opens directly, launches the instance on a free CDP port, then
@@ -2406,6 +2459,7 @@ ull.
         await this.assertRequestedConfigDirectory(vaultPath);
         await this.armQuitTrail(vaultPath, config.userDataDirectory);
         await this.armParentLivenessWatchdog(vaultPath, instance.parentLivenessPort);
+        await this.armReloadGuard(vaultPath, config.userDataDirectory, instance.parentLivenessPort);
         return;
       } catch (error: unknown) {
         // A config-folder fallback is deterministic — the name is either one Obsidian

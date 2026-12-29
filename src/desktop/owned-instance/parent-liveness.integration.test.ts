@@ -25,7 +25,8 @@ import {
   beforeAll,
   describe,
   expect,
-  it
+  it,
+  vi
 } from 'vitest';
 
 import type { OptionalPageStateHolder } from '../../namespace/page-state.ts';
@@ -35,6 +36,9 @@ import { TemporaryVault } from '../../vault/temporary-vault.ts';
 import { buildParentLivenessWatchdogExpression } from './parent-liveness.ts';
 
 const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 60_000;
+const RELOAD_POLL_INTERVAL_IN_MILLISECONDS = 250;
+const RELOAD_TEST_TIMEOUT_FACTOR = 2;
+const RELOAD_TIMEOUT_IN_MILLISECONDS = 60_000;
 
 const temporaryVault = new TemporaryVault();
 let vaultPath: string;
@@ -77,6 +81,23 @@ interface ReArmedSocketState {
   readonly afterRemotePort: number | undefined;
   readonly beforeLocalPort: number | undefined;
   readonly beforeRemotePort: number | undefined;
+}
+
+/**
+ * What the reload check reports back out of the renderer.
+ */
+interface ReloadedSocketState {
+  readonly isReloaded: boolean;
+  readonly readyState: string | undefined;
+  readonly remotePort: number | undefined;
+}
+
+// The marker lives in the harness's per-test fixture record, which a reload drops with its document.
+declare module '../../eval/eval-in-obsidian.ts' {
+  interface IntegrationTestingFixtures {
+    // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test sets its marker.
+    parentLivenessReloadSentinel?: boolean;
+  }
 }
 
 /**
@@ -170,7 +191,50 @@ describe('parent-liveness watchdog', () => {
     expect(state.afterRemotePort).toBe(state.beforeRemotePort);
     expect(state.afterLocalPort).not.toBe(state.beforeLocalPort);
   });
+
+  /*
+   * The socket lives in the page, so a reload (`app.emulateMobile`, or any test's own) drops it. The page
+   * loaded next has to open its own, or nothing ends the instance once the process that launched it is gone.
+   */
+  it('is armed again after the page reloads', async () => {
+    const remotePortBefore = await readRemotePort();
+    await evalInObsidian({
+      callback({ fixtures }): void {
+        fixtures.parentLivenessReloadSentinel = true;
+        // From a timer, because the eval that reloads the page cannot answer.
+        setTimeout(() => {
+          location.reload();
+        }, 0);
+      },
+      vaultPath
+    });
+
+    await vi.waitFor(async () => {
+      expect(await readReloadedSocket()).toStrictEqual({ isReloaded: true, readyState: 'open', remotePort: remotePortBefore });
+    }, { interval: RELOAD_POLL_INTERVAL_IN_MILLISECONDS, timeout: RELOAD_TIMEOUT_IN_MILLISECONDS });
+  }, RELOAD_TIMEOUT_IN_MILLISECONDS * RELOAD_TEST_TIMEOUT_FACTOR);
 });
+
+/**
+ * Reads the watchdog socket, and whether the page is a later document than the one the reload test marked.
+ *
+ * @returns The state of the socket in the current document.
+ */
+async function readReloadedSocket(): Promise<ReloadedSocketState> {
+  return evalInObsidian({
+    callback({ fixtures }): ReloadedSocketState {
+      // eslint-disable-next-line no-restricted-syntax -- Approved double cast, same rationale as above.
+      const holder = globalThis as unknown as ParentLivenessHolder;
+      const socket = holder.__obsidianIntegrationTesting?.state?.parentLiveness;
+      return {
+        isReloaded: fixtures.parentLivenessReloadSentinel === undefined,
+        readyState: socket?.readyState,
+        remotePort: socket?.remotePort
+      };
+    },
+    vaultPath
+  });
+}
 
 /**
  * Reads the watchdog socket's remote port from the renderer.

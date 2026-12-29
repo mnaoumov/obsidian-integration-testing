@@ -22,7 +22,8 @@
  * reads the file when it sees an exit it did not order and puts it in the log and
  * in the exit marker. A trail that holds only its `armed` line says that nothing
  * in the page closed the window, which points outside it: Obsidian's main
- * process, or another process.
+ * process, or another process. A reload ends the page's trail, so
+ * `reload-guard.ts` arms it again in the next document.
  *
  * Written in ES5 style for the same reason as the watchdog: it has to parse on
  * the Chromium 80-era renderers of the oldest supported Obsidian versions.
