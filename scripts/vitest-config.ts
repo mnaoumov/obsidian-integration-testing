@@ -96,6 +96,7 @@ const ANDROID_ONLY_TEST_FILES = [
   'src/android/activity-resume.android.integration.test.ts',
   'src/android/framework-failure.android.integration.test.ts',
   'src/capture/failure-state.android.integration.test.ts',
+  'src/vault/temporary-vault-sync.android.integration.test.ts',
   IME_COMPOSITION_TEST_FILE
 ];
 const ANDROID_TEST_FILES = [...ANDROID_ONLY_TEST_FILES, VAULT_CONFIG_OVERRIDE_TEST_FILE];

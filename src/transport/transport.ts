@@ -117,6 +117,19 @@ export interface ObsidianTransport {
   readonly evaluate: (expression: string, options: TransportEvalOptions) => Promise<string>;
 
   /**
+   * Makes sure Obsidian has the files a {@link ObsidianTransport.pushFiles} call wrote, when it has that vault open.
+   *
+   * Obsidian's file watcher can miss a file written from outside the app, and then the file never reaches
+   * `app.vault`. `TemporaryVault.syncToDevice` calls this after its push. Leaves an app that is not running, or has another vault open,
+   * as it is, and brings one in the background to the front.
+   * Optional: implemented by {@link AppiumTransport}, absent on {@link DesktopCdpTransport}, which pushes no files.
+   *
+   * @param vaultPath - The absolute path to the vault folder.
+   * @param relativePaths - The vault-relative paths of the pushed files and empty folders, with `/` separators.
+   */
+  readonly indexPushedFiles?: (vaultPath: string, relativePaths: readonly string[]) => Promise<void>;
+
+  /**
    * Whether this transport targets a mobile Obsidian instance.
    *
    * When `true`, desktop-only plugins (with `isDesktopOnly: true` in manifest)

@@ -43,6 +43,7 @@ import {
   PACKAGE_UPDATE_KILL_QUERY,
   PackageUpdateKillError
 } from '../package-update-kill.ts';
+import { PUSHED_FILE_INDEX_BATCH_SIZE } from '../pushed-file-index.ts';
 import { checkHasLocalStorage } from '../webview-main-window.ts';
 import { AppiumTransport } from './transport-appium.ts';
 
@@ -366,6 +367,108 @@ describe('AppiumTransport.pushFiles', () => {
       await expect(transport.pushFiles('/tmp/vault', {})).rejects.toThrow(/left 1 file\(s\) empty on device emulator-5554 .*after 2 more push\(es\) each: stuck\.md/);
       expect(getSinglePushes()).toHaveLength(2);
     });
+  });
+});
+
+describe('AppiumTransport.indexPushedFiles', () => {
+  const NOTHING_MISSING = { goneRelativePaths: [], isVaultOpen: true, notIndexedRelativePaths: [], remainingRelativePaths: [] };
+  let transport: AppiumTransport;
+  let mockBrowser: MockBrowser;
+
+  function getIndexScripts(): string[] {
+    return mockBrowser.execute.mock.calls.map((call) => String(call[0])).filter((script) => script.includes('reconcileFile'));
+  }
+
+  function answerIndexEvals(...answers: (null | string)[]): void {
+    mockBrowser.execute.mockImplementation((script: unknown): unknown => Promise.resolve(String(script).includes('reconcileFile') ? answers.shift() : null));
+  }
+
+  beforeEach(() => {
+    vi.mocked(log).mockClear();
+    mockExec.mockReset().mockResolvedValue('');
+    mockBrowser = createMockBrowser();
+    transport = new AppiumTransport({
+      browser: strictProxy<Browser>(mockBrowser),
+      deviceId: 'emulator-5554',
+      platform: 'android'
+    });
+  });
+
+  it('should offer the visible files of the device vault to Obsidian', async () => {
+    answerIndexEvals(JSON.stringify(NOTHING_MISSING));
+
+    await transport.indexPushedFiles('/tmp/vault', ['a.md', '.obsidian/app.json', 'b/c.md']);
+
+    const scripts = getIndexScripts();
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]).toContain('"deviceVaultPath":"/sdcard/Documents/vault","relativePaths":["a.md","b/c.md"]}');
+  });
+
+  it('should not touch the app when every pushed file is hidden', async () => {
+    await transport.indexPushedFiles('/tmp/vault', ['.obsidian/app.json']);
+
+    expect(mockBrowser.execute).not.toHaveBeenCalled();
+    expect(mockBrowser.queryAppState).not.toHaveBeenCalled();
+  });
+
+  it('should leave an app that is not running alone', async () => {
+    mockBrowser.queryAppState.mockResolvedValue(1);
+
+    await transport.indexPushedFiles('/tmp/vault', ['a.md']);
+
+    // The next start lists the vault, and a push must not be what starts the app.
+    expect(mockBrowser.activateApp).not.toHaveBeenCalled();
+    expect(mockBrowser.execute).not.toHaveBeenCalled();
+  });
+
+  it('should hand the files an eval had no time for, and those past the batch, to the next evals', async () => {
+    const paths = Array.from({ length: PUSHED_FILE_INDEX_BATCH_SIZE + 1 }, (_value, index) => `${String(index)}.md`);
+    answerIndexEvals(JSON.stringify({ ...NOTHING_MISSING, remainingRelativePaths: ['198.md', '199.md'] }), JSON.stringify(NOTHING_MISSING));
+
+    await transport.indexPushedFiles('/tmp/vault', paths);
+
+    const scripts = getIndexScripts();
+    expect(scripts).toHaveLength(2);
+    expect(scripts[0]).not.toContain('"200.md"');
+    expect(scripts[1]).toContain('"relativePaths":["198.md","199.md","200.md"]');
+  });
+
+  it('should stop at the first batch when the vault is not open', async () => {
+    answerIndexEvals(JSON.stringify({ ...NOTHING_MISSING, isVaultOpen: false }));
+
+    await transport.indexPushedFiles('/tmp/vault', Array.from({ length: PUSHED_FILE_INDEX_BATCH_SIZE + 1 }, (_value, index) => `${String(index)}.md`));
+
+    expect(getIndexScripts()).toHaveLength(1);
+    expect(vi.mocked(log)).toHaveBeenCalledWith(expect.stringContaining('does not have /sdcard/Documents/vault open'));
+  });
+
+  it('should offer again only the files Obsidian did not take, and log a file that left the device', async () => {
+    answerIndexEvals(
+      JSON.stringify({ ...NOTHING_MISSING, goneRelativePaths: ['moved.md'], notIndexedRelativePaths: ['late.md'] }),
+      JSON.stringify(NOTHING_MISSING)
+    );
+
+    await transport.indexPushedFiles('/tmp/vault', ['a.md', 'late.md', 'moved.md']);
+
+    const scripts = getIndexScripts();
+    expect(scripts).toHaveLength(2);
+    expect(scripts[1]).toContain('"relativePaths":["late.md"]');
+    expect(vi.mocked(log)).toHaveBeenCalledWith(expect.stringContaining('moved or deleted by the app: moved.md'));
+    expect(vi.mocked(log)).toHaveBeenCalledWith(expect.stringContaining('did not take 1 pushed file(s) into the vault (attempt 1 of 3): late.md'));
+  });
+
+  it('should throw naming a file Obsidian never takes', async () => {
+    const stuck = JSON.stringify({ ...NOTHING_MISSING, notIndexedRelativePaths: ['stuck.md'] });
+    answerIndexEvals(stuck, stuck, stuck);
+
+    await expect(transport.indexPushedFiles('/tmp/vault', ['a.md', 'stuck.md'])).rejects.toThrow(/not in `app\.vault` after 3 attempts: stuck\.md/);
+    expect(getIndexScripts()).toHaveLength(3);
+  });
+
+  it('should say so when the page went away before it answered', async () => {
+    answerIndexEvals(null);
+
+    await expect(transport.indexPushedFiles('/tmp/vault', ['a.md'])).rejects.toThrow('Obsidian gave no answer when asked to index the files pushed to /sdcard/Documents/vault');
   });
 });
 
