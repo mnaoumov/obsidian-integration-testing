@@ -615,11 +615,13 @@ function getObsidianDevUtilsPluginConfigs(): Linter.Config[] {
          * those serialized scripts are written here on purpose.
          */
         'typescript-dev-toolkit/prefer-dedent': 'off',
+        'typescript-dev-toolkit/prefer-default-parameters': 'error',
         'typescript-dev-toolkit/prefer-logical-operator-over-ternary': 'error',
         'typescript-dev-toolkit/prefer-node-protocol-in-member-require': 'error',
         'typescript-dev-toolkit/prefer-noop-async': ['error', { ignoreInsideCallsTo: ['evalInObsidian', 'pollInObsidian'] }],
         'typescript-dev-toolkit/prefer-spread': 'error',
         'typescript-dev-toolkit/readonly-interface-members': 'error',
+        'typescript-dev-toolkit/require-interactive-commit-tool': 'error',
         'typescript-dev-toolkit/require-method-template': 'error'
       }
     },
@@ -1071,6 +1073,11 @@ function getUnicornConfigs(): Linter.Config[] {
          * pattern.
          */
         'unicorn/prefer-await': 'off',
+        /*
+         * Replaced by `typescript-dev-toolkit/prefer-default-parameters`, which reports the same and only suggests
+         * the edit. Unicorn's fix turns `a ?? ''` into the default `{ a = '' }`, which no longer covers a `null`.
+         */
+        'unicorn/prefer-default-parameters': 'off',
         // `Map.groupBy` is ES2024. See the ES2022 floor note above.
         'unicorn/prefer-group-by': 'off',
         /*
