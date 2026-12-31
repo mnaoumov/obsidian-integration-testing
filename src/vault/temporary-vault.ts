@@ -18,7 +18,8 @@ import { tmpdir } from 'node:os';
 import {
   dirname,
   join,
-  relative
+  relative,
+  sep
 } from 'node:path';
 
 import type { ObsidianTransport } from '../transport/transport.ts';
@@ -189,7 +190,7 @@ export class TemporaryVault {
    * Registers this vault in the running Obsidian instance so the CLI can target it.
    *
    * Pushes the vault directory to the target device first, via
-   * {@link TemporaryVault.syncToDevice} — a no-op on a transport whose app already reads the host
+   * the transport's `pushFiles()` — a no-op on a transport whose app already reads the host
    * filesystem. That ordering used to be the caller's to remember, and a caller who forgot got a
    * silently **empty** vault rather than an error: every pre-registration
    * {@link TemporaryVault.populate} write stayed on the host while the app opened the device's copy.
@@ -205,7 +206,8 @@ export class TemporaryVault {
     const transport = transportOverride ?? await getOrCreateTransport(getTransportOptions());
     // Before the push: a push that fails part-way still leaves files on the device for `dispose` to remove.
     this.#registrationTransport = transport;
-    await this.syncToDevice(transport);
+    // Not `syncToDevice`: opening the vault lists every file, so there is nothing to index before it.
+    await this.pushToDevice(transport);
     await registerVault(this.path, transport);
     recordRegisteredVault({ path: this.path, transport });
   }
@@ -226,9 +228,11 @@ export class TemporaryVault {
    * via the active transport's `pushFiles()`.
    *
    * On desktop transports this is a no-op (files are already local).
-   * On mobile transports (Appium) this pushes files to the device.
+   * On mobile transports (Appium) this pushes files to the device. When Obsidian has the vault open, the
+   * pushed files and folders are in `app.vault` once this resolves, except hidden ones, which Obsidian leaves out. It
+   * throws naming a file Obsidian does not take.
    *
-   * {@link TemporaryVault.register} calls this itself, so a populate-then-register sequence needs
+   * {@link TemporaryVault.register} makes the same push itself, so a populate-then-register sequence needs
    * nothing extra. Call it directly only to carry across files written **after** registration: the
    * host directory is not mirrored, so a later write into {@link TemporaryVault.path} stays on the
    * host until this runs again.
@@ -238,12 +242,32 @@ export class TemporaryVault {
    */
   public async syncToDevice(transportOverride?: ObsidianTransport): Promise<void> {
     const transport = transportOverride ?? await getOrCreateTransport(getTransportOptions());
-    if (!transport.pushFiles) {
-      return;
+    const pushedPaths = await this.pushToDevice(transport);
+    if (pushedPaths.length > 0) {
+      await transport.indexPushedFiles?.(this.path, pushedPaths);
+    }
+  }
+
+  /**
+   * Recursively lists the folders with nothing in them. Any other folder is known through its files.
+   *
+   * @param directory - The directory to look in.
+   * @returns The relative folder paths.
+   */
+  private async collectEmptyFolders(directory: string): Promise<string[]> {
+    const result: string[] = [];
+    const entries = await readdir(directory, { withFileTypes: true });
+    if (entries.length === 0 && directory !== this.path) {
+      result.push(relative(this.path, directory));
     }
 
-    const files = await this.collectFiles(this.path);
-    await transport.pushFiles(this.path, files);
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        result.push(...(await this.collectEmptyFolders(join(directory, entry.name))));
+      }
+    }
+
+    return result;
   }
 
   /**
@@ -268,6 +292,22 @@ export class TemporaryVault {
     }
 
     return result;
+  }
+
+  /**
+   * Pushes the vault directory to the target device, on a transport that needs it.
+   *
+   * @param transport - The transport to push through.
+   * @returns The vault-relative paths of the pushed files and empty folders, with `/` separators. Empty when nothing was pushed.
+   */
+  private async pushToDevice(transport: ObsidianTransport): Promise<string[]> {
+    if (!transport.pushFiles) {
+      return [];
+    }
+
+    const files = await this.collectFiles(this.path);
+    await transport.pushFiles(this.path, files);
+    return [...Object.keys(files), ...(await this.collectEmptyFolders(this.path))].map((relativePath) => relativePath.split(sep).join('/'));
   }
   /* v8 ignore stop */
 }

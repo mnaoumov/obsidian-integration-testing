@@ -72,6 +72,7 @@ import type {
   MobileVaultStartupProbeResult,
   ProbeMobileVaultStartupParams
 } from '../mobile-vault-startup.ts';
+import type { IndexPushedFilesInVaultResult } from '../pushed-file-index.ts';
 import type { SystemThemeVerdict } from '../system-theme-readiness.ts';
 import type { WebViewCdpConnection } from '../webview-cdp.ts';
 import type { WebViewProbeFailure } from '../webview-probe-failure.ts';
@@ -145,6 +146,15 @@ import {
   PACKAGE_UPDATE_KILL_QUERY,
   PackageUpdateKillError
 } from '../package-update-kill.ts';
+import {
+  buildPushedFilesNotIndexedMessage,
+  indexPushedFilesInVault,
+  PUSHED_FILE_INDEX_ATTEMPT_COUNT,
+  PUSHED_FILE_INDEX_BATCH_SIZE,
+  PUSHED_FILE_INDEX_BUDGET_IN_MILLISECONDS,
+  PUSHED_FILE_INDEX_RETRY_DELAY_IN_MILLISECONDS,
+  selectIndexablePushedFiles
+} from '../pushed-file-index.ts';
 import {
   buildEmptyDeviceFileQuery,
   buildPushedFilesStillEmptyMessage,
@@ -345,6 +355,7 @@ const WATCHDOG_RESTART_TIMEOUT_IN_MILLISECONDS = 180_000;
  * How long the deletion of a session that is being replaced may take. The session is usually gone already.
  */
 const REPLACED_SESSION_DELETE_TIMEOUT_IN_MILLISECONDS = 15_000;
+const APP_STATE_NOT_RUNNING = 1;
 const APP_STATE_FOREGROUND = 4;
 const WEBVIEW_CONTEXT_PREFIX = 'WEBVIEW_md.obsidian';
 const WEBVIEW_POLL_INTERVAL_IN_MILLISECONDS = 500;
@@ -801,6 +812,78 @@ export class AppiumTransport implements ObsidianTransport {
       sessionId: this.browser.sessionId,
       ...(this.systemServerIdentity !== undefined && { systemServerIdentity: this.systemServerIdentity })
     };
+  }
+
+  /**
+   * Makes sure Obsidian has the pushed files in its vault, when it has that vault open (AGENTS.md L53).
+   *
+   * Each file is offered to Obsidian up to {@link PUSHED_FILE_INDEX_ATTEMPT_COUNT} times. Throws naming the files
+   * that are on the device and still not in the vault. A file the app moved or deleted since the push is logged.
+   *
+   * Leaves an app that is not running alone, because its next start lists the vault. One in the background is
+   * brought to the front, as every eval does.
+   *
+   * @param vaultPath - The host vault path the files were pushed from.
+   * @param relativePaths - The vault-relative paths of the pushed files, with `/` separators.
+   */
+  public async indexPushedFiles(vaultPath: string, relativePaths: readonly string[]): Promise<void> {
+    let pending = selectIndexablePushedFiles(relativePaths);
+    if (pending.length === 0) {
+      return;
+    }
+
+    const deviceVaultPath = this.getDeviceVaultPath(vaultPath);
+    if (await this.browser.queryAppState(this.appId) <= APP_STATE_NOT_RUNNING) {
+      log(`[appium-transport] Obsidian is not running, so the files pushed to ${deviceVaultPath} are left for its next start.`);
+      return;
+    }
+    await this.preflightCheck(vaultPath);
+
+    for (let attempt = 1; attempt <= PUSHED_FILE_INDEX_ATTEMPT_COUNT; attempt++) {
+      if (attempt > 1) {
+        await delay(PUSHED_FILE_INDEX_RETRY_DELAY_IN_MILLISECONDS);
+      }
+
+      const notIndexed: string[] = [];
+      while (pending.length > 0) {
+        const input = JSON.stringify({
+          budgetInMilliseconds: PUSHED_FILE_INDEX_BUDGET_IN_MILLISECONDS,
+          deviceVaultPath,
+          relativePaths: pending.slice(0, PUSHED_FILE_INDEX_BATCH_SIZE)
+        });
+        const raw = await this.evaluate(`(${indexPushedFilesInVault.toString()})(${input}).then((result) => JSON.stringify(result))`, { cwd: vaultPath });
+        if (raw === NO_OUTPUT) {
+          throw new Error(`Obsidian gave no answer when asked to index the files pushed to ${deviceVaultPath}: its page went away.`);
+        }
+
+        const result = JSON.parse(raw) as IndexPushedFilesInVaultResult;
+        if (!result.isVaultOpen) {
+          log(`[appium-transport] Obsidian does not have ${deviceVaultPath} open, so the pushed files are left for its next start.`);
+          return;
+        }
+
+        if (result.goneRelativePaths.length > 0) {
+          log(`[appium-transport] Pushed file(s) no longer on the device, moved or deleted by the app: ${result.goneRelativePaths.join(', ')}`);
+        }
+        notIndexed.push(...result.notIndexedRelativePaths);
+        pending = [...result.remainingRelativePaths, ...pending.slice(PUSHED_FILE_INDEX_BATCH_SIZE)];
+      }
+
+      if (notIndexed.length === 0) {
+        return;
+      }
+      log(
+        `[appium-transport] Obsidian did not take ${String(notIndexed.length)} pushed file(s) into the vault `
+          + `(attempt ${String(attempt)} of ${String(PUSHED_FILE_INDEX_ATTEMPT_COUNT)}): ${notIndexed.join(', ')}`
+      );
+      pending = notIndexed;
+    }
+
+    throw new Error(buildPushedFilesNotIndexedMessage({
+      attemptCount: PUSHED_FILE_INDEX_ATTEMPT_COUNT,
+      deviceVaultPath,
+      relativePaths: pending
+    }));
   }
 
   /**

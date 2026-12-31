@@ -145,6 +145,8 @@ Both files share the same `createSetup` instance through the common module, so `
 
 When wiring `TemporaryVault` yourself, without a framework global setup, call `vault.populate()` before `vault.register()`, as shown above.
 
+On Android the vault Obsidian opens is a copy on the device. To add files after `register()`, call `vault.populate()` and then `await vault.syncToDevice()`. When it resolves, the files and folders are in `app.vault`, so a test needs no wait of its own. Obsidian leaves out hidden files, such as those under `.obsidian/`. On desktop the call does nothing: Obsidian reads the files where `populate` wrote them, and its file watcher reports them a moment later.
+
 ## The Obsidian settings the harness writes
 
 The global setup writes four settings into its vault's `app.json` before Obsidian opens it, because no user is there to answer or see what Obsidian's own defaults do:
