@@ -249,7 +249,7 @@ function buildFailureVerdict(params: BuildProbeReportParams, lastTick: ProbeTick
         `The backend was at ${formatPercent(lastTick.cpuPercent)} CPU with ${formatGibibytes(lastTick.freeMemoryInBytes)} free on the host.`,
         'A backend near 0% is blocked rather than spinning, and a host with memory to spare is not starving it. Both readings point below this harness: at the emulator build, the system image, or the host hypervisor.'
       ]),
-    'No emulator flag, AVD setting, newer system image or newer emulator build has fixed this shape where it has been measured. Run this probe on other hardware before spending time anywhere else.'
+    'No emulator flag, AVD setting, newer system image or newer emulator build has fixed this shape where it has been measured. A socket filter driver of a content blocker, VPN or endpoint-security product is the first suspect: check whether that product updated itself lately, finish its update and restart, or stop its service, and run this probe again. If that changes nothing, run it on other hardware.'
   ];
 }
 

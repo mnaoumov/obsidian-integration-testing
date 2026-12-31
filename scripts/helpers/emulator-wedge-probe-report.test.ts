@@ -174,6 +174,7 @@ describe('buildProbeReport', () => {
     });
 
     expect(report).toContain('WEDGED: emulator-wedged after 80s of uptime.');
+    expect(report).toContain('A socket filter driver of a content blocker');
     expect(report).toContain('Device emulator-5554 stopped answering before the Appium session could be established.');
     expect(report).toContain('The backend was at 0% CPU with 12.00GB free on the host.');
   });
