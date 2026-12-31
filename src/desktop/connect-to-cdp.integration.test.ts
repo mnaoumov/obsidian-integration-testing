@@ -29,6 +29,8 @@ const LAUNCH_TIMEOUT_IN_MILLISECONDS = 120_000;
 // default is distinguishable from one opened against the override.
 const CONFIG_DIRECTORY = '.obsidian-desktop';
 
+const VAULT_WINDOW_URL = 'app://obsidian.md/index.html';
+
 /**
  * What a raw `getObsidianModule()` call saw, sampled inside Obsidian.
  */
@@ -262,10 +264,6 @@ function readRestoredPopouts(): RestoredPopoutState[] {
     .sort((a, b) => Number(a.isMaximized) - Number(b.isMaximized));
 }
 
-/**
- * Run through `invoke` rather than `evalInObsidian`: it needs nothing but Electron, so it works in whichever page of the
- * vault answers, a popout's included.
- */
 const RESTORED_POPOUTS_EXPR = `JSON.stringify((${getFunctionExpressionString(readRestoredPopouts)})())`;
 
 /**
@@ -429,6 +427,33 @@ describe('connect-to-cdp integration', () => {
       expect(messages).not.toContainEqual(expect.stringContaining('was on-screen once its vault was ready'));
     } finally {
       logSpy.mockRestore();
+      rmSync(vaultPath, { force: true, recursive: true });
+    }
+  }, LAUNCH_TIMEOUT_IN_MILLISECONDS);
+
+  it('runs in the window of the vault, not in one of its popouts', async () => {
+    // A popout's page has the vault's `app` too, and the target list can give it first.
+    const vaultPath = mkdtempSync(join(tmpdir(), 'connect-to-cdp-popout-page-'));
+    try {
+      writeLayoutWithPopouts(join(vaultPath, '.obsidian'));
+      const owner = await connectToCdp({ isObsidianAppVisible: false, vault: vaultPath });
+      try {
+        expect(await owner.invoke('location.href')).toBe(VAULT_WINDOW_URL);
+        await vi.waitFor(async () => {
+          expect(JSON.parse(await owner.invoke(RESTORED_POPOUTS_EXPR))).toHaveLength(RESTORED_POPOUTS.length);
+        }, { interval: 500, timeout: 10_000 });
+
+        // The first connection may have been made before the popouts opened. This one picks its page while both are listed.
+        const attached = await connectToCdp({ port: owner.port, vault: vaultPath });
+        try {
+          expect(await attached.invoke('location.href')).toBe(VAULT_WINDOW_URL);
+        } finally {
+          await attached.dispose();
+        }
+      } finally {
+        await owner.dispose();
+      }
+    } finally {
       rmSync(vaultPath, { force: true, recursive: true });
     }
   }, LAUNCH_TIMEOUT_IN_MILLISECONDS);
