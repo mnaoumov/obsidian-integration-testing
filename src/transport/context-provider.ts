@@ -4,8 +4,8 @@
  * Framework-neutral context provider for integration test state.
  *
  * Each framework adapter (vitest, jest) registers resolvers via
- * {@link setTransportOptionsResolver}, {@link setVaultPathResolver} and
- * {@link setSetupErrorResolver} during module initialization. Core modules call the
+ * {@link setTransportOptionsResolver}, {@link setVaultPathResolver},
+ * {@link setSetupErrorResolver} and {@link setTestSignalResolver} during module initialization. Core modules call the
  * corresponding getters to retrieve state without depending on any specific test framework.
  */
 
@@ -18,6 +18,11 @@ import type { ObsidianTransportOptions } from './transport-options.ts';
 export type SetupErrorResolver = () => IntegrationSetupFailedErrorConstructorParams | null;
 
 /**
+ * A function that resolves the signal of the running test, or `null` if there is none.
+ */
+export type TestSignalResolver = () => AbortSignal | null;
+
+/**
  * A function that resolves the current transport options.
  */
 export type TransportOptionsResolver = () => null | ObsidianTransportOptions;
@@ -28,6 +33,7 @@ export type TransportOptionsResolver = () => null | ObsidianTransportOptions;
 export type VaultPathResolver = () => null | string;
 
 let setupErrorResolver: SetupErrorResolver | undefined;
+let testSignalResolver: TestSignalResolver | undefined;
 let transportOptionsResolver: TransportOptionsResolver | undefined;
 let vaultPathResolver: undefined | VaultPathResolver;
 
@@ -41,6 +47,15 @@ let vaultPathResolver: undefined | VaultPathResolver;
  */
 export function getSetupError(): IntegrationSetupFailedErrorConstructorParams | null {
   return setupErrorResolver?.() ?? null;
+}
+
+/**
+ * Returns the signal of the running test, as resolved by the registered framework adapter.
+ *
+ * @returns The signal, or `null` if no adapter is registered or it cannot tell which test is running.
+ */
+export function getTestSignal(): AbortSignal | null {
+  return testSignalResolver?.() ?? null;
 }
 
 /**
@@ -71,6 +86,19 @@ export function getVaultPath(): null | string {
  */
 export function setSetupErrorResolver(callback: SetupErrorResolver): void {
   setupErrorResolver = callback;
+}
+
+/**
+ * Registers a resolver function for the signal of the running test, which aborts when the test
+ * times out. Called by framework adapters in the **per-worker** setup file. With a test framework
+ * that has no adapter, register your own, and {@link pollInObsidian} ends with the test there too.
+ *
+ * If the signal's reason is the error the framework reports, the poll's error becomes its `cause`.
+ *
+ * @param callback - The resolver function.
+ */
+export function setTestSignalResolver(callback: TestSignalResolver): void {
+  testSignalResolver = callback;
 }
 
 /**

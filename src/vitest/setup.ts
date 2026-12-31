@@ -34,6 +34,7 @@ import {
 } from '../transport/context-provider.ts';
 import { registerFailureArtifactHooks } from './failure-artifacts.ts';
 import { registerPluginCoverageHooks } from './plugin-coverage.ts';
+import { registerTestSignalHooks } from './test-signal.ts';
 
 setSetupErrorResolver(() => inject('setupError') ?? null);
 setTransportOptionsResolver(() => inject('obsidianTransport') ?? null);
@@ -41,6 +42,7 @@ setVaultPathResolver(() => inject('temporaryVaultPath'));
 
 registerFailureArtifactHooks();
 registerPluginCoverageHooks();
+registerTestSignalHooks();
 // Registered first, so Vitest runs it after a test file's own `afterEach` hooks (L104).
 afterEach(clearWorkerFixtures, FIXTURE_CLEANUP_HOOK_TIMEOUT_IN_MILLISECONDS);
 

@@ -165,7 +165,7 @@ Which window an eval goes to when several vaults are open.
 
 ## L29. Node-side kick-off + poll (`pollInObsidian`)
 
-The per-eval cap, `EvalCapExceededError`, `CollectedPromiseError`, `pollInObsidian`.
+The per-eval cap, `EvalCapExceededError`, `CollectedPromiseError`, `pollInObsidian`, the signal of the running test (`setTestSignalResolver`).
 
 ## L30. Security overrides (`brace-expansion` GHSA-mh99-v99m-4gvg) — RETIRED 2026-09-15
 

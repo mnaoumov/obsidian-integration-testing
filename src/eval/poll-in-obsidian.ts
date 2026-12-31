@@ -17,8 +17,11 @@
  * result, or a Node-side timeout elapses. It removes the per-test hand-rolled
  * `evalInObsidian` + `sleep` loop.
  *
- * The timing loop lives in the pure, unit-tested {@link pollUntil}; this module is
- * the integration-only wiring (it drives a live Obsidian), covered by an
+ * The poll also ends when the test around it times out, if the test framework's adapter gives the signal of the test,
+ * because the framework's own error does not say which wait hung.
+ *
+ * The timing loop lives in the pure, unit-tested {@link pollUntil}, and the end with the
+ * test in {@link runUntilTestTimeout}; this module is the integration-only wiring (it drives a live Obsidian), covered by an
  * integration test.
  */
 
@@ -37,8 +40,13 @@ import type {
 } from './eval-in-obsidian.ts';
 
 import { ContextId } from '../transport/context-id.ts';
+import { getTestSignal } from '../transport/context-provider.ts';
 import { evalInObsidian } from './eval-in-obsidian.ts';
 import { pollUntil } from './poll-until.ts';
+import {
+  describePoll,
+  runUntilTestTimeout
+} from './run-until-test-timeout.ts';
 
 const DEFAULT_POLL_INTERVAL_IN_MILLISECONDS = 500;
 const DEFAULT_POLL_TIMEOUT_IN_MILLISECONDS = 120_000;
@@ -87,12 +95,17 @@ export interface PollInObsidianParams<Input extends GenericObject, PollResult, T
   /**
    * Total budget before the poll rejects, in milliseconds.
    *
+   * A test that times out sooner ends the poll with it, and the error of the test names the poll. That needs the
+   * adapter's per-worker setup file: `vitest-setup` in `setupFiles`, or `jest-setup` in `setupFilesAfterEnv`.
+   *
    * @default `120000`
    */
   readonly timeoutInMilliseconds?: number;
 
   /**
-   * Optional detail appended to the timeout error message.
+   * What the poll waits for, appended to the timeout error message.
+   *
+   * @default The source of the `poll` closure, cut to 200 characters.
    */
   readonly timeoutMessage?: string;
 
@@ -116,7 +129,7 @@ export interface PollInObsidianParams<Input extends GenericObject, PollResult, T
 
 /**
  * Kicks off an optional `start` closure once, then polls `poll` from Node until
- * `until` accepts a result or the timeout elapses.
+ * `until` accepts a result, the timeout elapses, or the test around it times out.
  *
  * @param params - The poll parameters.
  * @returns A {@link Promise} that resolves with the first accepted `poll` result.
@@ -149,20 +162,29 @@ export async function pollInObsidian<Input extends GenericObject, PollResult, TC
     return evalInObsidian<Input, Result, TContextId>(evalParams);
   }
 
-  if (start) {
-    await runEval(start);
-  }
+  const description = describePoll({ poll, timeoutMessage });
 
-  return pollUntil<PollResult>({
-    attempt: async () => runEval(poll),
-    intervalInMilliseconds,
-    nowInMilliseconds: () => Date.now(),
-    sleep: async (milliseconds: number) => {
-      await sleep(milliseconds);
+  return runUntilTestTimeout<PollResult>({
+    description,
+    async run(signal) {
+      if (start) {
+        await runEval(start);
+      }
+
+      return pollUntil<PollResult>({
+        attempt: async () => runEval(poll),
+        intervalInMilliseconds,
+        nowInMilliseconds: () => Date.now(),
+        sleep: async (milliseconds: number) => {
+          await sleep(milliseconds);
+        },
+        timeoutInMilliseconds,
+        timeoutMessage: description,
+        until,
+        ...(signal !== null && { signal })
+      });
     },
-    timeoutInMilliseconds,
-    until,
-    ...(timeoutMessage !== undefined && { timeoutMessage })
+    testSignal: getTestSignal()
   });
 }
 
