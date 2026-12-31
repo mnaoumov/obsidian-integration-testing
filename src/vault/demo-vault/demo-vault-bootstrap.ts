@@ -45,6 +45,7 @@ import type {
   InjectPluginParams
 } from './demo-vault-populate.ts';
 
+import { fetchWithRetry } from '../../fetch-with-retry.ts';
 import { log } from '../../log.ts';
 import {
   buildPluginAssetUrl,
@@ -266,14 +267,14 @@ function buildGitHubHeaders(): Headers {
  * @throws Error if the download fails and the asset is required.
  */
 async function downloadAsset(url: string, isRequired: boolean): Promise<Buffer | null> {
-  const response = await fetch(url, { headers: buildGitHubHeaders() });
+  const response = await fetchWithRetry({ headers: buildGitHubHeaders(), url });
   if (!response.ok) {
     if (!isRequired && response.status === HTTP_NOT_FOUND) {
       return null;
     }
     throw new Error(`Failed to download ${url}: HTTP ${String(response.status)} ${response.statusText}`);
   }
-  return Buffer.from(await response.arrayBuffer());
+  return response.body;
 }
 
 /**
@@ -285,7 +286,7 @@ async function downloadAsset(url: string, isRequired: boolean): Promise<Buffer |
 async function fetchCommunityPluginRegistry(): Promise<readonly CommunityPluginRegistryEntry[]> {
   registryPromise ??= (async (): Promise<readonly CommunityPluginRegistryEntry[]> => {
     log(`[demo-vault-bootstrap] Fetching Obsidian's community plugin registry from ${COMMUNITY_PLUGINS_REGISTRY_URL}...`);
-    const response = await fetch(COMMUNITY_PLUGINS_REGISTRY_URL, { headers: buildGitHubHeaders() });
+    const response = await fetchWithRetry({ headers: buildGitHubHeaders(), url: COMMUNITY_PLUGINS_REGISTRY_URL });
     if (!response.ok) {
       throw new Error(
         `Failed to fetch Obsidian's community plugin registry (${COMMUNITY_PLUGINS_REGISTRY_URL}): `
@@ -293,7 +294,7 @@ async function fetchCommunityPluginRegistry(): Promise<readonly CommunityPluginR
           + 'Pass an explicit `repo` on the injected plugin to skip the registry lookup.'
       );
     }
-    return await response.json() as readonly CommunityPluginRegistryEntry[];
+    return JSON.parse(response.body.toString('utf-8')) as readonly CommunityPluginRegistryEntry[];
   })();
 
   try {

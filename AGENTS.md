@@ -29,7 +29,7 @@ Every session loads this file whole, so it holds only what every edit needs, and
 
 ## Where the code lives
 
-**`src/` is grouped by subject, each file's tests beside it.** The root holds only the barrel (`index.ts`), the generic helpers every folder uses (`log`, `noop`, `error-to-string`, `type-guards`, `strict-proxy`, `normalize-optional-properties`, `library`) and the barrel's guard test. `jest/` and `vitest/` stay at the root because their built paths are the package's `exports`; moving them is a breaking change.
+**`src/` is grouped by subject, each file's tests beside it.** The root holds only the barrel (`index.ts`), the generic helpers every folder uses (`log`, `noop`, `fetch-with-retry` (**L113**), `error-to-string`, `type-guards`, `strict-proxy`, `normalize-optional-properties`, `library`) and the barrel's guard test. `jest/` and `vitest/` stay at the root because their built paths are the package's `exports`; moving them is a breaking change.
 
 | Folder | What lives there |
 | --- | --- |
@@ -498,3 +498,7 @@ A WebView or Play Store update mid-run.
 ## L112. A framework that restarts after the session starts: the setup replaces the session once, a test names it and never retries
 
 `AndroidFrameworkFailureError`, a watchdog kill of `system_server` mid-run, an Android run that goes silent, `am hang`.
+
+## L113. A download is repeated on a passing failure, through `fetchWithRetry`
+
+Adding or changing an HTTP download, `HTTP 504`, `fetch failed`, a CI run that fails in setup, caching the downloads on CI.

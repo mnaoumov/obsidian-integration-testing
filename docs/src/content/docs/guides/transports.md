@@ -66,7 +66,36 @@ environmentOptions: {
 - **`obsidianVersion`** pins the app code (asar). When omitted, the owned instance runs the same version your installed Obsidian currently runs.
 - **`obsidianInstallerVersion`** pins the Electron shell (installer build), downloaded and extracted from the matching GitHub release. Windows installers require [7-Zip](https://www.7-zip.org/) on `PATH`. Public releases only — catalyst and beta builds have no public installer, so a catalyst version can only be pinned at the asar level.
 
+A download that fails with HTTP 429 or 5xx, or whose connection breaks, is repeated up to three times, after 2, 6 and 18 seconds. Each repeat is a line in the log. Any other status, such as 404, is not repeated.
+
 To run the whole suite across the supported range instead of one pinned version, see [Version matrix](/obsidian-integration-testing/guides/version-matrix/).
+
+### Cache the downloads on CI
+
+A fresh CI runner has an empty temp directory, so every job downloads Obsidian again. On a Linux GitHub Actions runner, keep the two cache folders between runs with [`actions/cache`](https://github.com/actions/cache). Resolve the channel to a version first, so that a new Obsidian release gets a cache of its own:
+
+```yaml
+- name: Resolve the Obsidian version
+  id: obsidian
+  run: |
+    version=$(curl -fsSL --retry 5 https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json | jq -er .latestVersion)
+    echo "version=$version" >> "$GITHUB_OUTPUT"
+
+- name: Cache the Obsidian downloads
+  uses: actions/cache@v6
+  with:
+    path: |
+      /tmp/obsidian-integration-testing/asar-cache
+      /tmp/obsidian-integration-testing/shell-cache
+    key: obsidian-${{ runner.os }}-${{ runner.arch }}-${{ steps.obsidian.outputs.version }}
+
+- name: Run the integration tests
+  run: xvfb-run -a npm run test:integration
+  env:
+    OBSIDIAN_VERSION: ${{ steps.obsidian.outputs.version }}
+```
+
+Pass the version on in your config, as `obsidianVersion: process.env.OBSIDIAN_VERSION`. For the catalyst build, read `.beta.latestVersion` instead. When the cache was used, the log says `Using cached shell for <version>` or `Using cached asar for <version>`.
 
 ### Dead-boot fast-fail
 
