@@ -13,6 +13,8 @@
  * shared window's GLOBAL focus and pointer, so pointer-dependent files cannot run against each other.
  */
 
+import type { Modifier } from 'obsidian';
+
 import {
   afterAll,
   beforeAll,
@@ -285,6 +287,84 @@ describe('desktop trusted input', () => {
     });
 
     expect(result.hasOnlyTrustedEvents).toBe(true);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  // A `char` sent with Ctrl+A used to type the letter: nothing handles the `keydown` in an empty
+  // input, and Chromium inserts the text of a key whatever modifiers it carries.
+  it('should type no letter for a shortcut, in an empty input and in one that has text', async () => {
+    const values = await evalInObsidian({
+      async callback({ lib }): Promise<Record<string, string>> {
+        async function press(initialValue: string, modifiers: Modifier[]): Promise<string> {
+          const input = document.body.createEl('input');
+          input.value = initialValue;
+          let isReleased = false;
+          input.addEventListener('keyup', () => {
+            isReleased = true;
+          });
+          // Keeps the key from Obsidian's own hotkeys, so nothing but the input answers it.
+          input.addEventListener('keydown', ($event) => {
+            $event.stopPropagation();
+          });
+
+          try {
+            input.focus();
+            await lib.pressKey({ key: 'a', modifiers });
+            await lib.waitUntil({ message: 'the key to be released', predicate: () => isReleased });
+            return input.value;
+          } finally {
+            input.remove();
+          }
+        }
+
+        return {
+          altGrInEmpty: await press('', ['Ctrl', 'Alt']),
+          altInEmpty: await press('', ['Alt']),
+          metaInEmpty: await press('', ['Meta']),
+          shiftInEmpty: await press('', ['Shift']),
+          shortcutInEmpty: await press('', ['Mod']),
+          shortcutInText: await press('text', ['Mod']),
+          unmodifiedInEmpty: await press('', [])
+        };
+      },
+      vaultPath: vault.path
+    });
+
+    expect(values).toStrictEqual({
+      altGrInEmpty: 'a',
+      altInEmpty: '',
+      metaInEmpty: '',
+      shiftInEmpty: 'a',
+      shortcutInEmpty: '',
+      shortcutInText: 'text',
+      unmodifiedInEmpty: 'a'
+    });
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('should still fire keypress for Enter held with a modifier, which activates a button', async () => {
+    const clickCount = await evalInObsidian({
+      async callback({ lib }): Promise<number> {
+        const button = document.body.createEl('button');
+        let count = 0;
+        button.addEventListener('click', () => {
+          count++;
+        });
+        button.addEventListener('keydown', ($event) => {
+          $event.stopPropagation();
+        });
+
+        try {
+          button.focus();
+          await lib.pressKey({ key: 'Enter', modifiers: ['Meta'] });
+          await lib.waitUntil({ message: 'the button to be clicked', predicate: () => count > 0 });
+          return count;
+        } finally {
+          button.remove();
+        }
+      },
+      vaultPath: vault.path
+    });
+
+    expect(clickCount).toBe(1);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
   it('should still set a real :hover through hoverElement, which mobile refuses', async () => {

@@ -1696,6 +1696,24 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     });
   }
 
+  /**
+   * Checks whether a desktop key press carries a `char` event (L14).
+   *
+   * Chromium inserts the text of a `char` whatever modifiers it carries, so a `char` sent with Ctrl+A types
+   * an `a` whenever nothing handles the `keydown`. Ctrl, Cmd and Alt each turn a key into a shortcut; Ctrl
+   * and Alt together are AltGr, which does make text. Enter keeps its `char` under every modifier: it is what
+   * fires `keypress` and activates a focused button. The Android twin is `checkHasText` in `mobile-input.ts`.
+   *
+   * @param key - The Electron key name.
+   * @param electronModifiers - The modifiers, already resolved.
+   * @returns Whether to send the `char` event.
+   */
+  function checkHasCharEvent(key: string, electronModifiers: readonly ElectronModifier[]): boolean {
+    const isEnter = key === 'Enter' || key === 'Return';
+    const isAltGrOrPlain = !electronModifiers.includes('meta') && electronModifiers.includes('control') === electronModifiers.includes('alt');
+    return isEnter || isAltGrOrPlain;
+  }
+
   async function pressKey(pressParams: PressKeyParams): Promise<void> {
     const { key, modifiers = [] } = pressParams;
     const targetWindow = pressParams.window;
@@ -1716,9 +1734,12 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     const webContents = getTargetWebContents(targetWindow);
 
     // A trusted key press is keyDown -> char -> keyUp: keyDown fires `keydown`, char fires
-    // `keypress`/`beforeinput`/`input`, keyUp fires `keyup` — the full real key pipeline.
+    // `keypress`/`beforeinput`/`input`, keyUp fires `keyup` — the full real key pipeline. A press that
+    // makes no text has no char, as on a real keyboard.
     webContents.sendInputEvent({ keyCode: key, modifiers: electronModifiers, type: 'keyDown' });
-    webContents.sendInputEvent({ keyCode: key, modifiers: electronModifiers, type: 'char' });
+    if (checkHasCharEvent(key, electronModifiers)) {
+      webContents.sendInputEvent({ keyCode: key, modifiers: electronModifiers, type: 'char' });
+    }
     webContents.sendInputEvent({ keyCode: key, modifiers: electronModifiers, type: 'keyUp' });
   }
 
