@@ -116,11 +116,7 @@ import {
   FIRST_FRAME_TIMEOUT_IN_MILLISECONDS,
   waitForFirstFrame
 } from './owned-instance/first-frame.ts';
-import {
-  buildHiddenVaultOpenExpression,
-  buildMoveWindowOffscreenExpression,
-  buildPopoutHidingExpression
-} from './owned-instance/hidden-window.ts';
+import { buildHideWindowsExpression } from './owned-instance/hidden-window.ts';
 import { resolveObsidianExecutable } from './owned-instance/obsidian-executable.ts';
 import {
   launchOwnedObsidianInstance,
@@ -215,9 +211,8 @@ export interface DesktopCdpTransportConfig {
    * Whether the owned Obsidian window is shown on screen. When `false` (the
    * default), the owned instance is launched with keep-alive Chromium flags and
    * its window is moved off-screen after launch. When attached to a harness-owned
-   * instance ({@link isHarnessOwnedInstance}), `false` hides the vault windows this
-   * transport opens and the popouts of the windows it connects to. Plain attach mode
-   * never touches the (user's) windows.
+   * instance ({@link isHarnessOwnedInstance}), `false` hides every window Obsidian
+   * opens in it. Plain attach mode never touches the (user's) windows.
    *
    * @default `true`
    */
@@ -1530,7 +1525,7 @@ ull.
 
   /**
    * Makes a hidden owned window's page behave as focused, although the window gave
-   * the OS focus back (see {@link buildMoveWindowOffscreenExpression}).
+   * the OS focus back (see {@link buildHideWindowsExpression}).
    *
    * A page of a window without the focus gets no `focus` event and answers `false`
    * to `document.hasFocus()`. The page keeps its focus through the hand-back itself,
@@ -1597,7 +1592,7 @@ ull.
     this.ws = await this.connectToTarget(target);
     this.activeVaultPath = vaultPath;
     await this.emulatePageFocus(this.ws, vaultPath);
-    await this.hidePopouts(this.ws);
+    await this.hideWindows(this.ws);
     await this.registerReloadGuard(this.ws);
     const viewport = this.viewportOverrides.get(vaultPath);
     if (viewport) {
@@ -1653,7 +1648,7 @@ ull.
    */
   private async ensureOwnedWindowOffscreen(vaultPath: string): Promise<void> {
     try {
-      const result = await this.evaluate(buildMoveWindowOffscreenExpression(true), { cwd: vaultPath });
+      const result = await this.evaluate(buildHideWindowsExpression(true), { cwd: vaultPath });
       switch (result) {
         case 'already-offscreen': {
           return;
@@ -1858,33 +1853,25 @@ ull.
   }
 
   /**
-   * Hides the popouts a hidden instance's page opens from now on (see
-   * {@link buildPopoutHidingExpression}), in this document and in the ones the page
-   * loads later while this connection is open. Best-effort: a failure is logged,
-   * never thrown.
+   * Makes sure the windows of a hidden instance are hidden (see
+   * {@link buildHideWindowsExpression}). The launch already did it once for the whole
+   * instance, so this only matters when that failed or when Obsidian relaunched
+   * itself since. Best-effort: a failure is logged, never thrown.
    *
    * @param ws - The connection to the vault's window.
    */
-  private async hidePopouts(ws: WebSocket): Promise<void> {
+  private async hideWindows(ws: WebSocket): Promise<void> {
     if (!this.checkIsHiddenInstance()) {
       return;
     }
-    const expression = buildPopoutHidingExpression();
     try {
-      const responses = [
-        // Chromium runs the script below in a new document only while the page domain is on.
-        await this.sendCommand(ws, 'Page.enable', {}),
-        await this.sendCommand(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: expression }),
-        await this.sendCommand(ws, 'Runtime.evaluate', { expression, returnByValue: true })
-      ];
-      for (const response of responses) {
-        const message = response.error?.message ?? response.result?.exceptionDetails?.text;
-        if (message !== undefined) {
-          log(`[cdp-transport] Could not set the page up to hide its popouts (non-fatal): ${message}`);
-        }
+      const response = await this.sendCommand(ws, 'Runtime.evaluate', { expression: buildHideWindowsExpression(false), returnByValue: true });
+      const message = response.error?.message ?? response.result?.exceptionDetails?.exception?.description ?? response.result?.exceptionDetails?.text;
+      if (message !== undefined) {
+        log(`[cdp-transport] Could not hide the windows of the hidden instance (non-fatal): ${message}`);
       }
     } catch (error: unknown) {
-      log(`[cdp-transport] Could not set the page up to hide its popouts (non-fatal): ${errorToString(error)}`);
+      log(`[cdp-transport] Could not hide the windows of the hidden instance (non-fatal): ${errorToString(error)}`);
     }
   }
 
@@ -1956,7 +1943,8 @@ ull.
    * vault is ready (a loaded host can boot past this timeout).
    */
   private async moveOwnedWindowOffscreen(): Promise<void> {
-    const moveExpression = buildMoveWindowOffscreenExpression(false);
+    const hideExpression = buildHideWindowsExpression(true);
+    let lastAnswer = 'no page answered';
 
     const deadline = Date.now() + OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS;
     while (Date.now() < deadline) {
@@ -1966,10 +1954,11 @@ ull.
           const ws = await this.connectToTarget(target);
           try {
             const response = await this.sendCommand(ws, 'Runtime.evaluate', {
-              expression: moveExpression,
+              expression: hideExpression,
               returnByValue: true
             });
-            if (response.result?.result?.value === 'moved') {
+            lastAnswer = response.result?.exceptionDetails?.exception?.description ?? String(response.result?.result?.value);
+            if (lastAnswer === 'moved' || lastAnswer === 'already-offscreen') {
               log('[cdp-transport] Moved owned Obsidian window off-screen (hidden mode).');
               return;
             }
@@ -1982,7 +1971,7 @@ ull.
       }
       await delay(OWNED_WINDOW_HIDE_POLL_INTERVAL_IN_MILLISECONDS);
     }
-    log(`[cdp-transport] Could not move owned window off-screen within ${String(OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS)}ms; checking again once the vault is ready.`);
+    log(`[cdp-transport] Could not move owned window off-screen within ${String(OWNED_WINDOW_HIDE_TIMEOUT_IN_MILLISECONDS)}ms (${lastAnswer}); checking again once the vault is ready.`);
   }
 
   /**
@@ -2081,15 +2070,11 @@ ull.
         this.preRegisteredVaultPaths.add(normalizeVaultPathForComparison(vaultPath));
       }
       const vaultOpenExpression = `window.__obsidianIntegrationTesting.ipcSendSync(${JSON.stringify({ channel: 'vault-open', channelArguments: [vaultPath, false] })})`;
-      const isHiddenInstance = this.checkIsHiddenInstance();
-      const response = await this.sendCommand(ipcWs, 'Runtime.evaluate', {
+      await this.sendCommand(ipcWs, 'Runtime.evaluate', {
         awaitPromise: true,
-        expression: isHiddenInstance ? buildHiddenVaultOpenExpression(vaultOpenExpression) : vaultOpenExpression,
+        expression: vaultOpenExpression,
         returnByValue: true
       });
-      if (isHiddenInstance && response.result?.result?.value !== 'hidden') {
-        log(`[cdp-transport] Could not hide the new vault window before it was shown; checking again once the vault is ready: ${String(response.result?.result?.value)}`);
-      }
 
       await this.enablePluginsInLocalStorage(ipcWs, vaultPath);
     } finally {
@@ -2104,9 +2089,6 @@ ull.
         log('[cdp-transport] Vault target found.');
         await this.waitForLayoutReady(vaultPath, deadline);
         await this.dismissTrustDialog(vaultPath);
-        if (this.checkIsHiddenInstance()) {
-          await this.ensureOwnedWindowOffscreen(vaultPath);
-        }
         return true;
       } catch {
         // Vault target not ready yet.
