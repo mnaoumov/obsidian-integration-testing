@@ -27,7 +27,7 @@ The trusted helpers flow through the real input pipeline, so text lands **only i
 | `pressKey({ key, modifiers, window })`         | Presses `key` with optional `modifiers` as a trusted `keyDown`→`char`→`keyUp` on the DOM-focused element (fires `keydown`/`keypress`/`beforeinput`/`input`/`keyup`). Does **not** poll — pair with `waitUntil`. |
 | `hoverElement({ element })`                    | Moves the pointer to `element`'s center, then polls until `element.matches(':hover')`. **Throws** if it never does.                                                                                                              |
 | `unhoverElement({ element })`                  | Moves the pointer just outside `element`'s bounding box, then polls until it no longer matches `:hover`. **Throws** if it still does.                                                                                            |
-| `clickElement({ element, button, modifiers })` | Clicks `element`'s center with optional `button` / `modifiers`, so Chromium synthesizes a real `click` (or `contextmenu`). Does **not** poll — pair with `waitUntil`.                                           |
+| `clickElement({ element, button, modifiers })` | Clicks `element`'s center with optional `button` / `modifiers`, so Chromium synthesizes a real `click` (or `contextmenu`). `element` may be a getter. Pair with `waitUntil` for the outcome.                                           |
 | `moveMouse({ x, y, window })`                  | Low-level primitive: injects one trusted pointer move at the given web-contents DIP coordinates. Does **not** poll. **Desktop only.**                                                                                             |
 | `clickMouse({ x, y, button, modifiers, window })` | Low-level primitive: one trusted `mouseMove` → `mouseDown` → `mouseUp` at the given web-contents DIP coordinates. Does **not** poll.                                                                            |
 | `dragMouse({ from, to, steps, button, modifiers, window })` | Trusted drag: `mouseDown` at `from`, `steps` held-button moves (default `10`, one per frame) along the line, `mouseUp` at `to`. Does **not** poll. **Desktop only.** |
@@ -56,7 +56,7 @@ await evalInObsidian({
     const editor = app.workspace.getActiveViewOfType(obsidianModule.MarkdownView)?.editor;
     editor?.focus();
 
-    pressKey({ key: 'Enter', modifiers: ['Shift'] }); // synchronous; soft line break
+    await pressKey({ key: 'Enter', modifiers: ['Shift'] }); // soft line break
     await waitUntil({ predicate: () => (editor?.getValue().includes('\n') ?? false) });
   }
 });
@@ -81,7 +81,7 @@ await evalInObsidian({
 
 Both **throw** rather than resolving quietly when the state they poll for never arrives, because a hover that never landed reads to an assertion exactly like one that did — the element still has a base style, and the assertion passes on it while proving nothing. `hoverElement` throws when the element never matches `:hover`, most often because its center belongs to something on top of it or the element moved after its box was read. `unhoverElement` throws when the element still matches `:hover`, which is what an element spanning the full viewport does: there is no point outside its box to move to, so use `moveMouse` to a known empty coordinate instead.
 
-Clicking splits the same way hovering does. `clickElement({ element })` is the element-relative one — it clicks the element's center. `clickMouse({ x, y })` is the coordinate primitive underneath it, for a point that is **no element's center**: the markdown editor's margin, for instance, lies inside `cm.scrollDOM` but outside `.cm-sizer`, so nothing you can query has a center on it. Both accept `button` (`'left'`, `'middle'`, `'right'`) and `modifiers` in Obsidian's `Modifier` names — the same mapping `pressKey` uses, so `'Mod'` cannot mean two different things — and both are synchronous, so pair them with `waitUntil` to await the outcome:
+Clicking splits the same way hovering does. `clickElement({ element })` is the element-relative one — it clicks the element's center. `clickMouse({ x, y })` is the coordinate primitive underneath it, for a point that is **no element's center**: the markdown editor's margin, for instance, lies inside `cm.scrollDOM` but outside `.cm-sizer`, so nothing you can query has a center on it. Both accept `button` (`'left'`, `'middle'`, `'right'`) and `modifiers` in Obsidian's `Modifier` names — the same mapping `pressKey` uses, so `'Mod'` cannot mean two different things — and both resolve once the click is sent, so pair them with `waitUntil` to wait for its outcome:
 
 ```ts
 await evalInObsidian({
@@ -93,14 +93,14 @@ await evalInObsidian({
       return;
     }
 
-    clickElement({ element: action }); // synchronous; a real trusted left click
+    await clickElement({ element: action }); // a real trusted left click
     await waitUntil({ predicate: () => Boolean(document.querySelector('.menu')) });
     document.querySelector('.menu')?.remove();
 
     // The editor margin: inside `cm.scrollDOM`, outside `.cm-sizer` — reachable only by coordinates.
     const scrollRect = view.editor.cm.scrollDOM.getBoundingClientRect();
     const sizerRect = sizer.getBoundingClientRect();
-    clickMouse({
+    await clickMouse({
       button: 'right',
       x: (scrollRect.left + sizerRect.left) / 2,
       y: sizerRect.top + 20 // just below the top edge of the text
@@ -110,6 +110,15 @@ await evalInObsidian({
       predicate: () => Boolean(document.querySelector('.menu'))
     });
   }
+});
+```
+
+Before it clicks, `clickElement` waits up to 5 seconds for the element to be in the document, with nothing on top of its center. An element that the app **renders anew** in the meantime, such as a file-explorer row right after `app.vault.create`, never comes back into the document, so the wait times out. Pass a getter for such an element. It is called on every poll, so the new element is the one clicked, and `null` means it is not there yet:
+
+```ts
+await lib.clickElement({
+  button: 'right',
+  element: () => document.querySelector<HTMLElement>('.nav-file-title[data-path="Note.md"]')
 });
 ```
 

@@ -70,6 +70,14 @@ interface ProbeResult {
 }
 
 /**
+ * What a rendered-anew probe reports back: which rendering of the target took each click, and how many there were.
+ */
+interface RenderedAnewProbeResult {
+  readonly clickedGenerations: number[];
+  readonly generation: number;
+}
+
+/**
  * What a scrolled-target probe reports back: the target's events, and how far its container scrolled.
  */
 interface ScrollProbeResult {
@@ -262,6 +270,86 @@ describe('desktop trusted input', () => {
 
     expect(result.scrollTop).toBeGreaterThan(0);
     expect(result.events).toStrictEqual([{ isTrusted: true, type: 'click' }]);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  // A file-explorer row that Obsidian rendered anew between the lookup and the click was polled, detached,
+  // for the whole wait. A getter is asked again on every poll, so the new row is the one clicked.
+  it('should look an element up again through a getter when it is rendered anew before the click', async () => {
+    const result = await evalInObsidian({
+      async callback({ lib }): Promise<RenderedAnewProbeResult> {
+        const container = document.body.createDiv();
+        container.setCssStyles({ height: '80px', left: '24px', position: 'fixed', top: '220px', width: '160px', zIndex: '2147483647' });
+        const clickedGenerations: number[] = [];
+        let lookupCount = 0;
+        let generation = 0;
+
+        function render(): void {
+          generation++;
+          const renderedGeneration = generation;
+          container.empty();
+          const target = container.createDiv({ cls: 'oit-rendered-anew' });
+          target.setCssStyles({ height: '80px', width: '160px' });
+          target.addEventListener('click', () => {
+            clickedGenerations.push(renderedGeneration);
+          });
+        }
+
+        // The first lookup finds nothing, the second finds a target that is replaced right after it.
+        function getTarget(): HTMLElement | null {
+          lookupCount++;
+          if (lookupCount === 1) {
+            render();
+            return null;
+          }
+
+          const target = container.querySelector<HTMLElement>('.oit-rendered-anew');
+          if (lookupCount === 2) {
+            queueMicrotask(render);
+          }
+          return target;
+        }
+
+        try {
+          await lib.clickElement({ element: getTarget });
+          await lib.waitUntil({ message: 'the click on the target', predicate: () => clickedGenerations.length > 0 });
+          return { clickedGenerations, generation };
+        } finally {
+          container.remove();
+        }
+      },
+      vaultPath: vault.path
+    });
+
+    expect(result).toStrictEqual({ clickedGenerations: [2], generation: 2 });
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('should name the getter when the element stays out of the document, and say when a getter finds nothing', async () => {
+    const messages = await evalInObsidian({
+      async callback({ lib }): Promise<string[]> {
+        const detached = document.body.createDiv({ cls: 'oit-detached' });
+        detached.remove();
+
+        async function getErrorMessage(element: (() => HTMLElement | null) | HTMLElement): Promise<string> {
+          try {
+            await lib.clickElement({ element });
+            return '';
+          } catch (error) {
+            return error instanceof Error ? error.message : String(error);
+          }
+        }
+
+        return Promise.all([getErrorMessage(detached), getErrorMessage(() => detached), getErrorMessage(() => null)]);
+      },
+      vaultPath: vault.path
+    });
+
+    expect(messages).toStrictEqual([
+      '`clickElement` did not click <div .oit-detached>: it is not in the document, still after 5000ms. '
+      + 'It was removed, or rendered anew after it was looked up. Pass a getter, `element: () => HTMLElement | null`, to look it up again on every poll.',
+      '`clickElement` did not click <div .oit-detached>: the element its getter returned is not in the document, still after 5000ms. '
+      + 'The getter has to look the element up on every call, not return one that was found before.',
+      '`clickElement` did not click its target: its getter found no element, still after 5000ms.'
+    ]);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
   it('should deliver a TRUSTED key press through pressKey', async () => {

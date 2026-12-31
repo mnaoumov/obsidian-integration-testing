@@ -414,6 +414,69 @@ describe('mobile trusted input', () => {
     expect(clickCount).toBe(1);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
+  it('should look an element up again through a getter when it is rendered anew before the tap', async () => {
+    const clickedGenerations = await evalInObsidian({
+      async callback({ lib }): Promise<number[]> {
+        const container = document.body.createDiv();
+        container.setCssStyles({ height: '80px', left: '24px', position: 'fixed', top: '220px', width: '160px', zIndex: '2147483647' });
+        const generations: number[] = [];
+        let lookupCount = 0;
+
+        function render(generation: number): void {
+          container.empty();
+          const target = container.createDiv({ cls: 'oit-rendered-anew' });
+          target.setCssStyles({ height: '80px', width: '160px' });
+          target.addEventListener('click', () => {
+            generations.push(generation);
+          });
+        }
+
+        render(1);
+
+        function getTarget(): HTMLElement | null {
+          lookupCount++;
+          const target = container.querySelector<HTMLElement>('.oit-rendered-anew');
+          if (lookupCount === 1) {
+            queueMicrotask(() => {
+              render(2);
+            });
+          }
+          return target;
+        }
+
+        try {
+          await lib.clickElement({ element: getTarget });
+          await lib.waitUntil({ message: 'the tap on the target to produce a click', predicate: () => generations.length > 0 });
+          return generations;
+        } finally {
+          container.remove();
+        }
+      },
+      vaultPath: vault.path
+    });
+
+    expect(clickedGenerations).toStrictEqual([2]);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('should name the getter when the element to tap is not in the document', async () => {
+    const errorMessage = await evalInObsidian({
+      async callback({ lib }): Promise<string> {
+        const detached = document.body.createDiv();
+        detached.remove();
+        try {
+          await lib.clickElement({ element: detached });
+          return '';
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      },
+      vaultPath: vault.path
+    });
+
+    expect(errorMessage).toContain('it is not in the document');
+    expect(errorMessage).toContain('Pass a getter');
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
   it('should still refuse a shadow-DOM element whose host a light-DOM element covers', async () => {
     const result = await evalInObsidian({
       async callback({ lib }): Promise<CoveredTapResult> {

@@ -274,6 +274,19 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     readonly y: number;
   }
 
+  // The element `clickElement` settled on, and the box whose center it clicks.
+  interface ClickTarget {
+    readonly element: HTMLElement;
+    readonly rect: DOMRect;
+  }
+
+  // One lookup of the element to click. `problem` is empty when the element is in the document.
+  interface ClickTargetLookup {
+    readonly element: HTMLElement | null;
+    readonly hint: string;
+    readonly problem: string;
+  }
+
   interface EvalWrapperParams {
     readonly callback: (functionArguments: Record<string, unknown>) => unknown;
     readonly contextId?: string;
@@ -1157,9 +1170,44 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
   }
 
   /*
-   * Waits until nothing is moving the element, so a mobile tap lands where the element will be rather than
-   * where it was. The tap is injected from the host and reaches the page ~1 s after this returns, which is
-   * long enough for a sliding modal to carry its controls away from the point that was read.
+   * Looks the element to click up, once per poll. A getter is asked again every time, so an element the app
+   * rendered anew since the last poll is found again. A plain element cannot come back once its replacement
+   * is in the document, so its hint names the getter.
+   */
+  function lookUpClickTarget(source: ClickElementParams['element']): ClickTargetLookup {
+    const isGetter = typeof source === 'function';
+    const element = isGetter ? source() : source;
+    if (!element) {
+      return { element: null, hint: '', problem: 'its getter found no element' };
+    }
+
+    if (element.isConnected) {
+      return { element, hint: '', problem: '' };
+    }
+
+    return isGetter
+      ? {
+        element,
+        hint: 'The getter has to look the element up on every call, not return one that was found before.',
+        problem: 'the element its getter returned is not in the document'
+      }
+      : {
+        element,
+        hint: 'It was removed, or rendered anew after it was looked up. Pass a getter, `element: () => HTMLElement | null`, to look it up again on every poll.',
+        problem: 'it is not in the document'
+      };
+  }
+
+  function describeMissedClick(lookup: ClickTargetLookup, verb: string): string {
+    const target = lookup.element ? describeElement(lookup.element) : 'its target';
+    return `\`clickElement\` did not ${verb} ${target}: ${lookup.problem}, still after ${String(INPUT_TIMEOUT_IN_MILLISECONDS)}ms. ${lookup.hint}`.trimEnd();
+  }
+
+  /*
+   * Waits until the element is in the document and nothing is moving it, so a mobile tap lands where the
+   * element will be rather than where it was. The tap is injected from the host and reaches the page ~1 s
+   * after this returns, which is long enough for a sliding modal to carry its controls away from the point
+   * that was read.
    *
    * The signal is the ANIMATIONS, not the rect. Measured on the `obsidian_test` emulator (2026-09-24):
    * Obsidian Mobile opens a modal at `translateY(115px)` with a `transform` transition that reports
@@ -1167,17 +1215,30 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
    * modal after a boot. A rule of "the rect has held still" is satisfied throughout that hold, at the wrong
    * point. The rect is still required to hold across two reads, for layout that moves without animating.
    */
-  async function waitForElementToSettle(element: HTMLElement): Promise<void> {
+  async function waitForElementToSettle(source: ClickElementParams['element']): Promise<ClickTarget> {
     const startTime = Date.now();
+    let previousElement: HTMLElement | null = null;
     let previousRectKey = '';
 
     for (;;) {
+      const lookup = lookUpClickTarget(source);
+      const { element } = lookup;
+      if (!element || lookup.problem) {
+        if (Date.now() - startTime >= INPUT_TIMEOUT_IN_MILLISECONDS) {
+          throw new Error(describeMissedClick(lookup, 'tap'));
+        }
+
+        previousElement = null;
+        await sleep(INPUT_POLL_INTERVAL_IN_MILLISECONDS);
+        continue;
+      }
+
       const rect = element.getBoundingClientRect();
       const rectKey = `${String(rect.left)},${String(rect.top)},${String(rect.width)},${String(rect.height)}`;
       const movingAnimations = getMovingAnimations(element);
 
-      if (movingAnimations.length === 0 && rectKey === previousRectKey) {
-        return;
+      if (movingAnimations.length === 0 && element === previousElement && rectKey === previousRectKey) {
+        return { element, rect };
       }
 
       if (Date.now() - startTime >= INPUT_TIMEOUT_IN_MILLISECONDS) {
@@ -1191,13 +1252,14 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
           }
           return `a ${name} on ${describeElement(effect.target)}`;
         });
-        const cause = reasons.length > 0 ? `${reasons.join(', ')} was running` : 'its box kept changing';
+        const cause = reasons.length > 0 ? `${reasons.join(', ')} was running` : 'its box kept changing, or it kept being rendered anew';
         throw new Error(
           `\`clickElement\` did not tap ${describeElement(element)}: it was still moving after ${String(INPUT_TIMEOUT_IN_MILLISECONDS)}ms (${cause}). `
             + 'A tap aimed at it now would land where it used to be.'
         );
       }
 
+      previousElement = element;
       previousRectKey = rectKey;
       await sleep(INPUT_POLL_INTERVAL_IN_MILLISECONDS);
     }
@@ -1241,10 +1303,10 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
 
   /*
    * The desktop counterpart of the mobile settle-and-hit-test. Waits, for at most
-   * `INPUT_TIMEOUT_IN_MILLISECONDS`, until the element's center is inside its window's viewport and belongs
-   * to the element, and its box has held still across two reads, then returns that box. A center outside the
-   * viewport is scrolled into view first (`scrollIntoView`, centered): a trusted click there reaches nothing
-   * of the element at all. Past the bound it throws, naming what was wrong and, for a covered center, what
+   * `INPUT_TIMEOUT_IN_MILLISECONDS`, until the element is in the document, its center is inside its
+   * window's viewport and belongs to the element, and its box has held still across two reads, then returns
+   * the element and that box. A center outside the viewport is scrolled into view first (`scrollIntoView`,
+   * centered): a trusted click there reaches nothing of the element at all. Past the bound it throws, naming what was wrong and, for a covered center, what
    * covers it.
    *
    * Desktop used to click the center blindly. On a 1024x800 Linux runner a settings row below the visible
@@ -1252,13 +1314,27 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
    * test failed five seconds later on a save that never happened, far from the cause. `clickMouse` stays the
    * blind click, for a point meant to be clicked whatever is on top of it.
    */
-  async function waitForCenterToBeOwn(element: HTMLElement, targetWindow: Window): Promise<DOMRect> {
+  async function waitForCenterToBeOwn(source: ClickElementParams['element']): Promise<ClickTarget> {
     const CENTER_DIVISOR = 2;
     const startTime = Date.now();
+    let previousElement: HTMLElement | null = null;
     let previousRectKey = '';
     let hasScrolled = false;
 
     for (;;) {
+      const lookup = lookUpClickTarget(source);
+      const { element } = lookup;
+      if (!element || lookup.problem) {
+        if (Date.now() - startTime >= INPUT_TIMEOUT_IN_MILLISECONDS) {
+          throw new Error(describeMissedClick(lookup, 'click'));
+        }
+
+        previousElement = null;
+        await sleep(INPUT_POLL_INTERVAL_IN_MILLISECONDS);
+        continue;
+      }
+
+      const targetWindow = getElementWindow(element);
       const rect = element.getBoundingClientRect();
       const rectKey = `${String(rect.left)},${String(rect.top)},${String(rect.width)},${String(rect.height)}`;
       const x = rect.left + rect.width / CENTER_DIVISOR;
@@ -1266,9 +1342,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
       let problem = '';
       let cover: CenterCover | null = null;
 
-      if (!element.isConnected) {
-        problem = 'it is not in the document';
-      } else if (rect.width === 0 || rect.height === 0) {
+      if (rect.width === 0 || rect.height === 0) {
         problem = 'it has no box (it is hidden, for example with `display: none`, or has no size)';
       } else if (x < 0 || y < 0 || x >= targetWindow.innerWidth || y >= targetWindow.innerHeight) {
         problem = `the point at its center (${String(Math.round(x))}, ${String(Math.round(y))}) is outside its window's `
@@ -1277,13 +1351,13 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         hasScrolled = true;
       } else {
         cover = findCenterCover(element, rect);
-        if (!cover && rectKey !== previousRectKey) {
-          problem = 'its box kept changing';
+        if (!cover && (element !== previousElement || rectKey !== previousRectKey)) {
+          problem = 'its box kept changing, or it kept being rendered anew';
         }
       }
 
       if (!cover && !problem) {
-        return rect;
+        return { element, rect };
       }
 
       if (Date.now() - startTime >= INPUT_TIMEOUT_IN_MILLISECONDS) {
@@ -1295,6 +1369,7 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
         );
       }
 
+      previousElement = element;
       previousRectKey = rectKey;
       await sleep(INPUT_POLL_INTERVAL_IN_MILLISECONDS);
     }
@@ -1527,20 +1602,19 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
   async function clickElement(clickParams: ClickElementParams): Promise<void> {
     const CENTER_DIVISOR = 2;
 
-    const { button = 'left', element, modifiers = [] } = clickParams;
-    // The rect is in the viewport of the window that owns the element, so the click goes to that window.
-    const targetWindow = getElementWindow(element);
+    const { button = 'left', modifiers = [] } = clickParams;
 
     // Viewport coords equal web-contents DIP coords for the full-window `BrowserWindow`, and equal CDP's
     // page coordinates in the mobile WebView — so neither path needs a device-pixel conversion.
-    let rect: DOMRect;
+    const { element, rect } = checkIsMobile()
+      ? await waitForElementToSettle(clickParams.element)
+      : await waitForCenterToBeOwn(clickParams.element);
     if (checkIsMobile()) {
-      await waitForElementToSettle(element);
-      rect = element.getBoundingClientRect();
       assertCenterHitsElement(element, rect);
-    } else {
-      rect = await waitForCenterToBeOwn(element, targetWindow);
     }
+
+    // The rect is in the viewport of the window that owns the element, so the click goes to that window.
+    const targetWindow = getElementWindow(element);
 
     const centerX = rect.left + rect.width / CENTER_DIVISOR;
     const centerY = rect.top + rect.height / CENTER_DIVISOR;
