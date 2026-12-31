@@ -60,15 +60,23 @@ export interface ClickElementParams {
   readonly button?: MouseButton;
 
   /**
-   * The element to click. The pointer is moved to its center. This is a live
-   * renderer DOM node — the callback runs in-renderer, so no cross-process
-   * serialization is needed (same as {@link TypeIntoEditorParams.editor}).
+   * The element to click, or a getter that looks it up. The pointer is moved to
+   * its center. This is a live renderer DOM node — the callback runs
+   * in-renderer, so no cross-process serialization is needed (same as
+   * {@link TypeIntoEditorParams.editor}).
+   *
+   * Pass a getter for an element the app may render anew before the click, such
+   * as a file-explorer row right after a file is created. It is called on every
+   * poll, so the new element is found again, while a plain element that was
+   * replaced stays out of the document until the wait times out. `null` from
+   * the getter means the element is not there yet, and the wait goes on. An
+   * error it throws ends the wait at once.
    *
    * The input goes to the window that owns the element (its
    * `ownerDocument.defaultView`), so an element in a popout is driven in that
    * popout with no extra parameter.
    */
-  readonly element: HTMLElement;
+  readonly element: (() => HTMLElement | null) | HTMLElement;
 
   /**
    * The modifier keys to hold, using Obsidian's {@link Modifier} names. `'Mod'`
@@ -480,6 +488,10 @@ export interface Lib {
    * **Must be awaited.** On mobile the injection is a round-trip to the host —
    * the renderer cannot produce a trusted event itself — so a missing `await`
    * would let the assertion run before the click landed.
+   *
+   * **It waits up to 5 s for the element to be in the document.** Give
+   * {@link ClickElementParams.element} a getter when the app may render the
+   * element anew before the click. Past the wait it throws a named error.
    *
    * **On mobile it waits for the element to stop moving, and refuses a covered
    * one.** The tap reaches the page about a second after its point is read,
