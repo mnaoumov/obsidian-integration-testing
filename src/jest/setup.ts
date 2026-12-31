@@ -27,6 +27,7 @@ import {
   setTransportOptionsResolver,
   setVaultPathResolver
 } from '../transport/context-provider.ts';
+import { registerTestSignalHandler } from './test-signal.ts';
 
 interface ObsidianIntegrationTestingGlobal {
   readonly temporaryVaultPath?: string | undefined;
@@ -41,6 +42,8 @@ declare global {
 
 setTransportOptionsResolver(() => globalThis.__obsidianIntegrationTesting?.transportOptions ?? null);
 setVaultPathResolver(() => globalThis.__obsidianIntegrationTesting?.temporaryVaultPath ?? null);
+
+registerTestSignalHandler();
 
 // Jest defines `afterEach` only once its framework is installed: from `setupFilesAfterEnv`, not from `setupFiles`.
 // Listed in `setupFilesAfterEnv`, this file empties the fixture record after every test (L104).

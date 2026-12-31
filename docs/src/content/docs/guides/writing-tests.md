@@ -137,6 +137,22 @@ const attemptTimeoutInMilliseconds = DEFAULT_EVAL_CAP_IN_MILLISECONDS / 4;
 
 `pollInObsidian` moves the waiting to the Node side: an optional `start` closure kicks the work off once, then a short `poll` closure runs repeatedly — each its own well-under-30 s eval — until the Node-side `until` predicate accepts a poll result or the timeout (default `120000` ms, polled every `500` ms) elapses. It replaces the hand-rolled `evalInObsidian` + `sleep` loop, and `contextId` lets `start` stash non-serializable state for `poll` to read.
 
+### A poll that outlives its test
+
+The default timeout is longer than most test timeouts, so a poll that never succeeds usually meets the test's timeout first. The poll then ends with the test instead of running into the next one, and the failure names it:
+
+```text
+TestTimeoutError: Test timed out in 45000ms.
+Caused by: Error: pollInObsidian was still polling when the test timed out: poll({ app }) { return app.workspace.layoutReady; }
+ ❯ src/my-plugin.integration.test.ts:42:11
+```
+
+The name is the source of the `poll` closure. Pass `timeoutMessage` to say in words what the poll waits for.
+
+- **Vitest:** needs `obsidian-integration-testing/vitest-setup` in the project's `setupFiles`. It covers a test and its `beforeEach` and `afterEach` hooks. Vitest gives `beforeAll` and `afterAll` hooks no signal of their timeout, nor can the harness tell concurrent tests apart, so pass `timeoutInMilliseconds` to a poll there if the timeout is shorter than two minutes.
+- **Jest:** needs `obsidian-integration-testing/jest-setup` in `setupFilesAfterEnv`, and Jest's default runner. It covers tests and every hook, but not `test.concurrent`. The poll ends a little before the timeout (a tenth of it, one second at most), so the test fails with the poll's own error.
+- **Another framework:** register a function that returns the `AbortSignal` of the running test with `setTestSignalResolver`.
+
 ## Related
 
 - [The `lib` bag](/obsidian-integration-testing/guides/lib/) — inject your own helpers into callbacks.

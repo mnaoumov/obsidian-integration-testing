@@ -35,6 +35,7 @@ import {
 } from 'vitest';
 
 import { evalInObsidian } from '../eval/eval-in-obsidian.ts';
+import { pollInObsidian } from '../eval/poll-in-obsidian.ts';
 import { withAppConfig } from '../vault/app-config.ts';
 import { TemporaryVault } from '../vault/temporary-vault.ts';
 import { unregisterVault } from '../vault/vault-registry.ts';
@@ -493,6 +494,32 @@ describe('headless vault defaults in the global-setup-owned vault', () => {
     // `open()` attaches the container itself once the popout is off -- the fact AGENTS.md L38 got
     // wrong, and the reason the helper's own append is a fallback rather than the load-bearing step.
     expect(probe.isContainerAttachedByOpenAlone).toBe(true);
+  });
+});
+
+/*
+ * A poll without a timeout of its own waits for two minutes, so its test times out first. The per-worker setup file gives
+ * the poll the signal of the test, and the poll names itself in the error the test fails with.
+ */
+describe('a poll that outlives its test', () => {
+  const SHORT_TEST_TIMEOUT_IN_MILLISECONDS = 3000;
+  let testSignal: AbortSignal | null = null;
+
+  it.fails('times out on a poll that is never satisfied', { timeout: SHORT_TEST_TIMEOUT_IN_MILLISECONDS }, async ({ signal }) => {
+    testSignal = signal;
+    await pollInObsidian({
+      poll({ app }): boolean {
+        return app.vault.getName() === 'no such vault';
+      },
+      until: (isReady) => isReady
+    });
+  });
+
+  it('is named as the cause of the error the test fails with', () => {
+    expect(testSignal?.reason).toMatchObject({
+      cause: { message: expect.stringMatching(/^pollInObsidian was still polling when the test timed out: poll\(.*no such vault/) as string },
+      message: expect.stringContaining('Test timed out') as string
+    });
   });
 });
 

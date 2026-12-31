@@ -81,6 +81,26 @@ describe('pollUntil', () => {
     })).rejects.toThrow('pollInObsidian timed out after 500 milliseconds: waiting for readiness');
   });
 
+  it('starts no attempt once the signal is aborted', async () => {
+    const abortController = new AbortController();
+    const attempt = vi.fn(() => Promise.resolve('never'));
+
+    await expect(pollUntil({
+      attempt,
+      intervalInMilliseconds: 10,
+      nowInMilliseconds: makeClock(0),
+      signal: abortController.signal,
+      sleep: () => {
+        abortController.abort(new Error('the test is over'));
+        return noopAsync();
+      },
+      timeoutInMilliseconds: 1000,
+      until: () => false
+    })).rejects.toThrow('the test is over');
+
+    expect(attempt).toHaveBeenCalledTimes(1);
+  });
+
   it('omits the suffix when no timeout message is given', async () => {
     await expect(pollUntil({
       attempt: () => Promise.resolve(false),

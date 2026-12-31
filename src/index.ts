@@ -603,11 +603,13 @@ export type {
 export { ContextId } from './transport/context-id.ts';
 export type {
   SetupErrorResolver,
+  TestSignalResolver,
   TransportOptionsResolver,
   VaultPathResolver
 } from './transport/context-provider.ts';
 export {
   setSetupErrorResolver,
+  setTestSignalResolver,
   setTransportOptionsResolver,
   setVaultPathResolver
 } from './transport/context-provider.ts';

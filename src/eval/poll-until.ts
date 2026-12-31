@@ -30,6 +30,11 @@ export interface PollUntilParams<Result> {
   readonly nowInMilliseconds: (this: void) => number;
 
   /**
+  Once aborted, no further attempt starts and the poll rejects with the signal's reason.
+   */
+  readonly signal?: AbortSignal;
+
+  /**
   Sleeps for the given number of milliseconds (injected for deterministic tests).
    */
   readonly sleep: (this: void, milliseconds: number) => Promise<void>;
@@ -62,11 +67,12 @@ export interface PollUntilParams<Result> {
  * @returns A {@link Promise} that resolves with the first accepted attempt result.
  */
 export async function pollUntil<Result>(params: PollUntilParams<Result>): Promise<Result> {
-  const { attempt, intervalInMilliseconds, nowInMilliseconds, sleep, timeoutInMilliseconds, timeoutMessage, until } = params;
+  const { attempt, intervalInMilliseconds, nowInMilliseconds, signal, sleep, timeoutInMilliseconds, timeoutMessage, until } = params;
   const deadline = nowInMilliseconds() + timeoutInMilliseconds;
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Loop exits via return or throw.
   while (true) {
+    signal?.throwIfAborted();
     const result = await attempt();
     if (until(result)) {
       return result;

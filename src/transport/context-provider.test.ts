@@ -8,9 +8,11 @@ import type { ObsidianTransportOptions } from './transport-options.ts';
 
 import {
   getSetupError,
+  getTestSignal,
   getTransportOptions,
   getVaultPath,
   setSetupErrorResolver,
+  setTestSignalResolver,
   setTransportOptionsResolver,
   setVaultPathResolver
 } from './context-provider.ts';
@@ -30,6 +32,19 @@ describe('context-provider', () => {
       };
       setSetupErrorResolver(() => setupError);
       expect(getSetupError()).toBe(setupError);
+    });
+  });
+
+  describe('getTestSignal', () => {
+    it('should return null when the resolver knows no running test', () => {
+      setTestSignalResolver(() => null);
+      expect(getTestSignal()).toBeNull();
+    });
+
+    it('should return the value from the registered resolver', () => {
+      const { signal } = new AbortController();
+      setTestSignalResolver(() => signal);
+      expect(getTestSignal()).toBe(signal);
     });
   });
 
