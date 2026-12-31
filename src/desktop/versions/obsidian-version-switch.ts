@@ -27,6 +27,7 @@ import { gunzipSync } from 'node:zlib';
 
 import type { DesktopReleasesManifest } from './obsidian-version.ts';
 
+import { fetchWithRetry } from '../../fetch-with-retry.ts';
 import { log } from '../../log.ts';
 import { getVersionMetadata } from './obsidian-metadata.ts';
 import {
@@ -127,11 +128,11 @@ export async function ensureAsarCached(version: string): Promise<string> {
  * @throws Error if the manifest cannot be fetched.
  */
 export async function fetchDesktopReleasesManifest(): Promise<DesktopReleasesManifest> {
-  const response = await fetch(DESKTOP_RELEASES_MANIFEST_URL);
+  const response = await fetchWithRetry({ url: DESKTOP_RELEASES_MANIFEST_URL });
   if (!response.ok) {
     throw new Error(`Failed to fetch desktop releases manifest: HTTP ${String(response.status)}`);
   }
-  return await response.json() as DesktopReleasesManifest;
+  return JSON.parse(response.body.toString('utf-8')) as DesktopReleasesManifest;
 }
 
 /**
@@ -198,16 +199,15 @@ export async function resolveConcreteVersion(spec: string): Promise<string> {
  */
 async function downloadAndDecompressAsar(url: string): Promise<Buffer> {
   log(`[version-switch] Downloading asar from ${url} ...`);
-  const response = await fetch(url, { headers: { 'User-Agent': DOWNLOAD_USER_AGENT } });
+  const response = await fetchWithRetry({ headers: { 'User-Agent': DOWNLOAD_USER_AGENT }, url });
   if (!response.ok) {
     throw new Error(`HTTP ${String(response.status)}`);
   }
 
-  const gz = Buffer.from(await response.arrayBuffer());
-  if (gz.length === 0) {
+  if (response.body.length === 0) {
     throw new Error('empty response body');
   }
-  return gunzipSync(gz);
+  return gunzipSync(response.body);
 }
 
 /**
@@ -219,7 +219,8 @@ async function downloadAndDecompressAsar(url: string): Promise<Buffer> {
  * from the catalog (or a stale catalog).
  *
  * @param version - A concrete `x.y.z` version.
- * @returns The URLs to try, in order.
+ * @returns The URLs to try, in order, each once: the baked URL usually equals one of the guesses, and a
+ * failing URL is worth its retries only once.
  */
 function getAsarDownloadUrls(version: string): string[] {
   const asarGzFileName = `${getVersionAsarFileName(version)}.gz`;
@@ -229,7 +230,7 @@ function getAsarDownloadUrls(version: string): string[] {
   ];
 
   const bakedUrl = getVersionMetadata(version)?.downloads?.asar;
-  return bakedUrl ? [bakedUrl, ...fallbackUrls] : fallbackUrls;
+  return bakedUrl ? [...new Set([bakedUrl, ...fallbackUrls])] : fallbackUrls;
 }
 
 /* v8 ignore stop */

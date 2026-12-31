@@ -36,6 +36,7 @@ import {
 } from 'node:path';
 import process from 'node:process';
 
+import { fetchWithRetry } from '../../fetch-with-retry.ts';
 import { log } from '../../log.ts';
 import {
   buildInstallerAssetNameCandidates,
@@ -227,11 +228,11 @@ function detectWindowsFileVersion(exePath: string): null | string {
  */
 async function downloadAsset(url: string, destination: string): Promise<void> {
   log(`[installer] Downloading installer from ${url} ...`);
-  const response = await fetch(url, { headers: { 'User-Agent': DOWNLOAD_USER_AGENT } });
+  const response = await fetchWithRetry({ headers: { 'User-Agent': DOWNLOAD_USER_AGENT }, url });
   if (!response.ok) {
     throw new Error(`HTTP ${String(response.status)}`);
   }
-  writeFileSync(destination, Buffer.from(await response.arrayBuffer()));
+  writeFileSync(destination, response.body);
 }
 
 /**
@@ -348,12 +349,12 @@ async function fetchReleaseAssetNames(version: string): Promise<null | string[]>
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
-    const response = await fetch(`${RELEASE_API_TAG_URL}/v${version}`, { headers });
+    const response = await fetchWithRetry({ headers, url: `${RELEASE_API_TAG_URL}/v${version}` });
     if (!response.ok) {
       log(`[installer] Release API for ${version} returned HTTP ${String(response.status)}; falling back to templated asset names.`);
       return null;
     }
-    const release = await response.json() as GitHubRelease;
+    const release = JSON.parse(response.body.toString('utf-8')) as GitHubRelease;
     return release.assets.map((asset) => asset.name);
   } catch (error) {
     log(`[installer] Release API for ${version} unavailable (${error instanceof Error ? error.message : String(error)}); falling back to templated asset names.`);
