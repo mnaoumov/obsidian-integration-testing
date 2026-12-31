@@ -48,7 +48,7 @@ const typed = await evalInObsidian({
 });
 ```
 
-Key presses use Obsidian's `Modifier` names, where `'Mod'` is Cmd on macOS and Ctrl everywhere else. A key press has no universal effect, so pair it with `waitUntil` to await the outcome you expect:
+Key presses use Obsidian's `Modifier` names, where `'Mod'` is Cmd on macOS and Ctrl everywhere else. As on a real keyboard, a letter held with Ctrl, Cmd or Alt types nothing, so `Mod+A` in an empty input leaves it empty; Ctrl and Alt together are AltGr, which does type. A key press has no universal effect, so pair it with `waitUntil` to await the outcome you expect:
 
 ```ts
 await evalInObsidian({

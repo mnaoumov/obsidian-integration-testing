@@ -450,6 +450,22 @@ export function toCdpModifiers(modifiers: readonly string[]): number {
 }
 
 /**
+ * Checks whether a key press carries the text of its key.
+ *
+ * Ctrl, Cmd and Alt each turn a key into a shortcut that makes no text; Ctrl and Alt together are AltGr,
+ * which does. Enter keeps its text under every modifier, because the text is what fires `keypress` and
+ * activates a focused button. The desktop twin is `checkHasCharEvent` in `namespace-bootstrap.ts`.
+ *
+ * @param request - The key request.
+ * @returns Whether to send the key's text.
+ */
+function checkHasText(request: MobileKeyInputRequest): boolean {
+  const { key, modifiers } = request;
+  const isAltGrOrPlain = !modifiers.includes('meta') && modifiers.includes('control') === modifiers.includes('alt');
+  return key === 'Enter' || isAltGrOrPlain;
+}
+
+/**
  * Resolves a key name to its CDP spelling.
  *
  * @param key - A named key or a single printable character.
@@ -516,8 +532,8 @@ function toBackspaceCommands(text: string): CdpInputCommand[] {
  * `rawKeyDown` → `char` pair, two CDP commands that reached the page 40-230 ms apart. CodeMirror's Android
  * key path read those as two keys: it replayed the trusted `keydown` as a synthetic Enter, then replayed
  * the `char`'s `beforeinput insertLineBreak` as a second one, so one `pressKey({ key: 'Enter' })` inserted
- * two line breaks. A key that produces no text (`Escape`) is a `rawKeyDown`, which fires `keydown` alone,
- * exactly as a real one does. `keyUp` fires `keyup` in both cases.
+ * two line breaks. A press that produces no text (`Escape`, Ctrl+A) is a `rawKeyDown`, which fires `keydown`
+ * alone, exactly as a real one does. `keyUp` fires `keyup` in both cases.
  *
  * @param request - The key request.
  * @returns The commands to send, in order.
@@ -530,7 +546,7 @@ function toKeyCommands(request: MobileKeyInputRequest): CdpInputCommand[] {
   const commands: CdpInputCommand[] = [
     {
       method: 'Input.dispatchKeyEvent',
-      params: text === undefined ? { ...base, type: 'rawKeyDown' } : { ...base, text, type: 'keyDown' }
+      params: text === undefined || !checkHasText(request) ? { ...base, type: 'rawKeyDown' } : { ...base, text, type: 'keyDown' }
     },
     { method: 'Input.dispatchKeyEvent', params: { ...base, type: 'keyUp' } }
   ];

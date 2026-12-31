@@ -777,6 +777,11 @@ export interface Lib {
    * (`Shift+Enter`, `Ctrl+A`) that {@link Lib.typeIntoEditor} (which types
    * printable text) does not cover.
    *
+   * As on a real keyboard, a key held with Ctrl, Cmd or Alt makes no text: no
+   * `char` is sent, so `keypress` and the text events do not fire. Ctrl and Alt
+   * together are AltGr, which makes text. Enter keeps its `char` under every
+   * modifier.
+   *
    * This is the low-level primitive: it injects the key press and does **not**
    * poll for any effect (a key press has no universal observable outcome —
    * `Enter` edits the document, `Escape` closes a modal, `ArrowDown` moves the
@@ -1048,7 +1053,9 @@ export interface PressKeyParams {
    * (`'Up'` / `'Down'` / `'Left'` / `'Right'`), or a printable character
    * (`'a'`, `'1'`). The produced character (when the key inserts text) is the
    * literal `key` value; case-correct text belongs to
-   * {@link Lib.typeIntoEditor}, not a key-press primitive.
+   * {@link Lib.typeIntoEditor}, not a key-press primitive. A key held with
+   * Ctrl, Cmd or Alt inserts nothing, except with Ctrl and Alt together, which
+   * is AltGr.
    */
   readonly key: string;
 

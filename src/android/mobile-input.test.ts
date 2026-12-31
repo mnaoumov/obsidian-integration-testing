@@ -302,6 +302,33 @@ describe('toCdpInputCommands: key', () => {
     expect(commands[0]?.params['text']).toBe('😀');
   });
 
+  it('should send no text for a letter held with a shortcut modifier', () => {
+    for (const modifiers of [['control'], ['meta'], ['alt'], ['control', 'shift'], ['control', 'alt', 'meta']]) {
+      const commands = toCdpInputCommands({ key: 'a', kind: 'key', modifiers });
+
+      expect(commands.map((command) => command.params['type'])).toEqual(['rawKeyDown', 'keyUp']);
+      expect(commands.every((command) => command.params['text'] === undefined)).toBe(true);
+    }
+  });
+
+  it('should keep the text of a letter held with Shift, or with Ctrl+Alt, which is AltGr', () => {
+    for (const modifiers of [['shift'], ['control', 'alt']]) {
+      const [keyDown] = toCdpInputCommands({ key: 'a', kind: 'key', modifiers });
+
+      expect(keyDown?.params['type']).toBe('keyDown');
+      expect(keyDown?.params['text']).toBe('a');
+    }
+  });
+
+  it('should keep the text of Enter under every modifier, which is what fires its keypress', () => {
+    for (const modifier of ['alt', 'control', 'meta', 'shift']) {
+      const [keyDown] = toCdpInputCommands({ key: 'Enter', kind: 'key', modifiers: [modifier] });
+
+      expect(keyDown?.params['type']).toBe('keyDown');
+      expect(keyDown?.params['text']).toBe('\r');
+    }
+  });
+
   it('should apply modifiers to every event of the press', () => {
     const commands = toCdpInputCommands({ key: 'a', kind: 'key', modifiers: ['control'] });
 
