@@ -95,7 +95,23 @@ A fresh CI runner has an empty temp directory, so every job downloads Obsidian a
     OBSIDIAN_VERSION: ${{ steps.obsidian.outputs.version }}
 ```
 
-Pass the version on in your config, as `obsidianVersion: process.env.OBSIDIAN_VERSION`. For the catalyst build, read `.beta.latestVersion` instead. When the cache was used, the log says `Using cached shell for <version>` or `Using cached asar for <version>`.
+Pin the installer to that version in your config. The runner has no Obsidian of its own, and without `obsidianInstallerVersion` the harness looks for an installed one and fails:
+
+```ts
+environmentOptions: {
+  obsidianTransport: {
+    type: 'obsidian-cdp',
+    // Unset on your own machine, where the installed Obsidian is used.
+    obsidianInstallerVersion: process.env.OBSIDIAN_VERSION,
+    // An extracted Obsidian does not start in Chromium's sandbox on a Linux runner.
+    shouldDisableSandbox: Boolean(process.env.CI)
+  }
+}
+```
+
+If you also pin `obsidianVersion`, to an older version or a catalyst build, add that version to the `key`. `actions/cache` never updates a cache whose key it found, so a version missing from the key can be downloaded again in every run.
+
+When the cache was used, the log says `Using cached shell for <version>`, or `Using cached asar for <version>` for a pinned `obsidianVersion`.
 
 ### Dead-boot fast-fail
 
