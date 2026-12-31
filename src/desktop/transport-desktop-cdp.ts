@@ -145,6 +145,7 @@ import {
   parseStartupPluginLoad,
   STARTUP_PLUGIN_LOAD_PROBE_EXPRESSION
 } from './owned-instance/startup-plugin-load.ts';
+import { checkIsPopoutTargetUrl } from './popout-target.ts';
 import { getVersionMetadata } from './versions/obsidian-metadata.ts';
 import { copyAsarIntoUserData } from './versions/obsidian-version-switch.ts';
 
@@ -1708,6 +1709,9 @@ ull.
    * poll retries); a target whose probe succeeds but does not match is never
    * returned. When nothing matches, throw so the caller keeps polling.
    *
+   * A popout of the vault reports the same base path as the vault's own window, so
+   * popouts are left out before the probe ({@link checkIsPopoutTargetUrl}).
+   *
    * @param vaultPath - The vault path to match.
    * @returns The matching CDP target.
    */
@@ -1719,6 +1723,10 @@ ull.
     }
 
     for (const target of targets) {
+      if (checkIsPopoutTargetUrl(target.url)) {
+        continue;
+      }
+
       try {
         const basePath = await this.probeVaultPath(target);
         if (areVaultPathsMatching(basePath, vaultPath)) {
@@ -2828,7 +2836,9 @@ ull.
    * Every listed page target is probed, not just the first: after a vault window is
    * destroyed, the target list can still carry it for a moment, and a window that
    * is still booting or sits on the starter screen reports no vault at all. Either
-   * one in first place used to be probed alone, yielding no path.
+   * one in first place used to be probed alone, yielding no path. A popout is
+   * passed over: it reports its vault, but it can close at any moment, and
+   * {@link findTargetForVault} would not choose it for the path it reports.
    *
    * @param excludedVaultPath - A vault whose window must not be chosen, because it
    *   is being torn down.
@@ -2842,6 +2852,10 @@ ull.
       const targets = await this.getPageTargets();
       targetCount = targets.length;
       for (const target of targets) {
+        if (checkIsPopoutTargetUrl(target.url)) {
+          continue;
+        }
+
         try {
           const vaultPath = await this.probeVaultPath(target);
           if (excludedVaultPath === undefined || !areVaultPathsMatching(vaultPath, excludedVaultPath)) {

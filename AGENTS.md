@@ -161,7 +161,7 @@ Appium server or emulator startup that hangs or dies, a missing AVD.
 
 ## L28. Multi-window CDP routing — match a target by its base path, never by count
 
-Which window an eval goes to when several vaults are open.
+Which window an eval goes to when several vaults or popouts are open.
 
 ## L29. Node-side kick-off + poll (`pollInObsidian`)
 
