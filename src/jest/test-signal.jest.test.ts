@@ -5,11 +5,10 @@
 import { runUntilTestTimeout } from '../eval/run-until-test-timeout.ts';
 import { noop } from '../noop.ts';
 import { getTestSignal } from '../transport/context-provider.ts';
-import { registerTestSignalHandler } from './test-signal.ts';
+// eslint-disable-next-line import-x/no-unassigned-import -- Registers the signal under test, as a consumer's `setupFilesAfterEnv` entry would.
+import './setup.ts';
 
 const SHORT_TIMEOUT_IN_MILLISECONDS = 1000;
-
-registerTestSignalHandler();
 
 function hang(): Promise<never> {
   return new Promise<never>(noop);

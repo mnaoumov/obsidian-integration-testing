@@ -11,6 +11,10 @@ import {
   runUntilTestTimeout
 } from './run-until-test-timeout.ts';
 
+class TestRunAbortError extends Error {
+  public override readonly name = 'TestRunAbortError';
+}
+
 function hang(): Promise<never> {
   return new Promise<never>(noop);
 }
@@ -91,6 +95,16 @@ describe('runUntilTestTimeout', () => {
 
     await expect(poll).rejects.toThrow('the second poll');
     expect(testError.cause).toBe(cause);
+  });
+
+  it('should end a hung poll with the reason of a cancelled run, which is no timeout', async () => {
+    const abortController = new AbortController();
+    const cancelError = new TestRunAbortError('The test run was aborted.');
+    const poll = runUntilTestTimeout({ description: 'the note opens', run: hang, testSignal: abortController.signal });
+    abortController.abort(cancelError);
+
+    await expect(poll).rejects.toBe(cancelError);
+    expect(cancelError.cause).toBeUndefined();
   });
 
   it('should end a hung poll on a reason that is not an error', async () => {

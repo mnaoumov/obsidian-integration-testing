@@ -53,6 +53,22 @@ describe('registerTestSignalHooks', () => {
     });
   });
 
+  describe('after a test whose cleanup failed', () => {
+    describe('with a failing hook', () => {
+      afterEach(() => {
+        throw new Error('The cleanup fails on purpose.');
+      });
+
+      it.fails('fails in its afterEach hook', () => {
+        expect(getTestSignal()).not.toBeNull();
+      });
+    });
+
+    it('should still give the signal of the test', ({ signal }) => {
+      expect(getTestSignal()).toBe(signal);
+    });
+  });
+
   describe('in concurrent tests', () => {
     for (const name of ['first', 'second']) {
       it.concurrent(`should give the ${name} no signal, because it could be the other one's`, async ({ expect: expectInTest }) => {

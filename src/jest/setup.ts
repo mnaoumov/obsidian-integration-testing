@@ -6,9 +6,11 @@
  * Jest runs `globalSetup` only in the main process, so the transport-options and
  * vault-path resolvers registered there never exist in the test workers that
  * actually call {@link evalInObsidian}. Add this module to the integration
- * config's `setupFiles` so each worker registers the resolvers and reads the
+ * config's `setupFilesAfterEnv` so each worker registers the resolvers and reads the
  * context from `globalThis.__obsidianIntegrationTesting` (the transport options
- * a consumer sets via Jest `globals`, plus the vault path).
+ * a consumer sets via Jest `globals`, plus the vault path). From `setupFiles`, which
+ * runs before Jest installs its framework, the resolvers work too, but a poll does not
+ * end with its test and the fixture record is not emptied after each test.
  *
  * Note: unlike Vitest's `provide`/`inject`, Jest has no channel from
  * `globalSetup` to worker sandboxes for *dynamically* computed values, so the

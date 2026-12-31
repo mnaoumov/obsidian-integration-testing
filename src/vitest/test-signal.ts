@@ -19,19 +19,17 @@ import { setTestSignalResolver } from '../transport/context-provider.ts';
  * with the error it is about to report as the reason. The `beforeAll` and `afterAll` hooks have no such signal.
  */
 export function registerTestSignalHooks(): void {
-  const runningContexts = new Set<TestContext>();
+  let currentContext: null | TestContext = null;
 
-  setTestSignalResolver(() => {
-    const [context, ...otherContexts] = runningContexts;
-    // Nothing tells which of several concurrent tests is asking.
-    return context === undefined || otherContexts.length > 0 ? null : context.signal;
-  });
+  setTestSignalResolver(() => currentContext?.signal ?? null);
 
   beforeEach((context: TestContext) => {
-    runningContexts.add(context);
+    // Nothing tells which of several concurrent tests is asking.
+    // Any other test runs alone, so it replaces the one before: Vitest skips the cleanup below when an `afterEach` fails.
+    currentContext = context.task.concurrent ? null : context;
     // Vitest runs a returned cleanup after the `afterEach` hooks.
     return (): void => {
-      runningContexts.delete(context);
+      currentContext = null;
     };
   });
 }

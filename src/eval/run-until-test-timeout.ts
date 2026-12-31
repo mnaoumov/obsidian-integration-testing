@@ -15,6 +15,11 @@
 const MAX_POLL_SOURCE_LENGTH = 200;
 
 /**
+ * The name of the error Vitest aborts a test's signal with when the run is cancelled, by the user or by `--bail`.
+ */
+const RUN_CANCELLED_ERROR_NAME = 'TestRunAbortError';
+
+/**
  * Parameters for {@link describePoll}.
  */
 export interface DescribePollParams {
@@ -85,6 +90,11 @@ export async function runUntilTestTimeout<Result>(params: RunUntilTestTimeoutPar
     testSignal.addEventListener('abort', () => {
       const reason: unknown = testSignal.reason;
       if (reason instanceof Error) {
+        if (reason.name === RUN_CANCELLED_ERROR_NAME) {
+          // Passed on as it is, because Vitest does not count this one as a failure.
+          reject(reason);
+          return;
+        }
         reason.cause ??= error;
       }
       reject(error);

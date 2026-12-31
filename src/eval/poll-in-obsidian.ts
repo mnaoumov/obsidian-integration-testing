@@ -96,7 +96,7 @@ export interface PollInObsidianParams<Input extends GenericObject, PollResult, T
    * Total budget before the poll rejects, in milliseconds.
    *
    * A test that times out sooner ends the poll with it, and the error of the test names the poll. That needs the
-   * adapter's per-worker setup file (`vitest-setup` or `jest-setup`).
+   * adapter's per-worker setup file: `vitest-setup` in `setupFiles`, or `jest-setup` in `setupFilesAfterEnv`.
    *
    * @default `120000`
    */
