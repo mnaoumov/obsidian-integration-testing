@@ -156,5 +156,6 @@ describe('buildEmulatorLivenessMessage', () => {
     });
 
     expect(message).toContain('no longer lists it');
+    expect(message).toContain('what filters this host\'s sockets');
   });
 });

@@ -170,7 +170,8 @@ export function buildEmulatorLivenessMessage(params: BuildEmulatorLivenessMessag
     'device-gone': [
       'The host\'s `adb devices` no longer lists it, so it is no longer serving adb at all.',
       'Either the emulator exited, or it wedged badly enough to drop off adb — the emulator output below is the best evidence for which.',
-      'An emulator this run started is replaced automatically once, so seeing this means the replacement did not survive either. Check that nothing else on this host stops emulators, and that the emulator build and system image are sound.'
+      'An emulator this run started is replaced automatically once, so seeing this means the replacement did not survive either. Check that nothing else on this host stops emulators, and that the emulator build and system image are sound.',
+      'An emulator that exits by itself soon after boot can be a wedge in disguise: its own watchdog ends the process about 15s after its main loop hangs. So check what filters this host\'s sockets too: a content-blocking, endpoint-security or VPN product, above all one that has just updated itself.'
     ],
     'emulator-wedged': [
       `Neither the guest (\`adb -s ${params.deviceId} shell\`) nor the emulator's own console (\`adb -s ${params.deviceId} emu avd status\`) answered within ${budget}.`,
