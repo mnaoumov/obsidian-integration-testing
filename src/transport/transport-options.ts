@@ -590,8 +590,9 @@ export interface ObsidianCdpTransportOptions extends FailureArtifactsTransportOp
    * front of you. Off-screen (not minimized) keeps the renderer live, so
    * `setTimeout`, `requestAnimationFrame`, `:hover`, and trusted input behave
    * identically to a visible window. Windows opened later in the instance, such as a
-   * second vault's or a popout, are hidden before they are shown. Defaults to `true`; integration setup
-   * explicitly passes `false` to avoid stealing focus. Ignored in attach mode
+   * second vault's or a popout, are hidden before they are shown. Popouts that a saved
+   * layout reopens while Obsidian starts may flash, like the first window. Defaults to
+   * `true`; integration setup explicitly passes `false` to avoid stealing focus. Ignored in attach mode
    * ({@link port} set) — the harness never
    * moves the user's own running window.
    *

@@ -1,20 +1,18 @@
 /**
  * @file
  *
- * Page expressions that keep the windows of a hidden harness-owned instance off
- * the screen and give the OS focus back.
+ * The page expression that keeps the windows of a hidden harness-owned instance off
+ * the screen and gives the OS focus back.
  *
- * Three kinds of window need it, each at its own moment:
+ * The work is done in Obsidian's **main process**, reached over Electron's remote
+ * bridge. A page can only deal with the windows it knows of once it runs the
+ * harness's code, and that is too late for some of them: Obsidian reopens the popouts
+ * of a saved layout while the vault's page loads. The main process sees every window
+ * at the moment it is created, whoever opens it.
  *
- * 1. the window the instance launches with, moved once Electron's remote bridge
- *    answers ({@link buildMoveWindowOffscreenExpression});
- * 2. a second vault's window, moved between its creation and the moment Obsidian
- *    shows it ({@link buildHiddenVaultOpenExpression});
- * 3. a popout, moved the same way, by wrapping the page's `window.open`
- *    ({@link buildPopoutHidingExpression}).
- *
- * Obsidian creates every window hidden and shows it later, so the last two are
- * never seen on screen.
+ * Obsidian creates every window hidden and shows it later, so a window moved before
+ * that is never seen on screen. What was open before the harness got in is moved
+ * when it does.
  *
  * On Windows a shown window also takes the OS focus, and moving it does not give
  * the focus back, so the user's typing would go to a window nobody can see.
@@ -24,12 +22,12 @@
  * next window down, taking the focus from whatever the user is in. Other platforms
  * are left alone, since only Windows was measured (L15).
  *
- * The expressions resolve the remote bridge two ways, so both modern and old
- * Obsidian can be moved: modern injects `window.electron.remote`, and old versions
+ * The expression resolves the remote bridge two ways, so both modern and old
+ * Obsidian can be reached: modern injects `window.electron.remote`, and old versions
  * still expose the built-in `remote` module via `require('electron')` in the
  * node-integrated renderer (removed from Electron 14, but present on the shells old
- * Obsidian ships). They are written in ES5 style, since they must parse on the
- * oldest supported renderers (L26).
+ * Obsidian ships). It is written in ES5 style, since it must parse on the oldest
+ * supported renderers (L26).
  */
 
 const OFFSCREEN_MARGIN_IN_PIXELS = 200;
@@ -48,127 +46,193 @@ export const RESOLVE_REMOTE_FUNCTION = `
   }`;
 
 /**
- * The functions the expressions share.
+ * What runs in a popout's page once its window took the OS focus: a promise that settles after the page has handled its
+ * `focus` event, which is what moves Obsidian's `activeWindow`. The timer lets Obsidian's own listeners run first.
  */
-const SHARED_FUNCTIONS = `
-  var isWindows = typeof process !== 'undefined' && process.platform === 'win32';${RESOLVE_REMOTE_FUNCTION}
-  function getMaxRight(remote) {
-    return Math.max.apply(null, remote.screen.getAllDisplays().map(function (display) { return display.bounds.x + display.bounds.width; }));
+const WAIT_FOR_PAGE_FOCUS_EXPRESSION = `new Promise(function (resolve) {
+  function settle() { setTimeout(function () { resolve(true); }, 0); }
+  if (document.hasFocus()) { settle(); } else { window.addEventListener('focus', settle, { once: true }); }
+})`;
+
+/**
+ * The function that runs in the main process. It installs the hiding of every later window once per process, and moves
+ * the windows already open when it installs it or when asked to.
+ *
+ * A window counts as Obsidian's when its page may use the `<webview>` tag, as every vault window and popout may, or when it
+ * shows the vault chooser or the help. A window a plugin or a test makes with a `BrowserWindow` of its own is left alone,
+ * since its position and focus may be the test's subject.
+ */
+const HIDE_WINDOWS_FUNCTION = String.raw`function (ownWindowId, shouldCheckOpenWindows) {
+  var electron = process.mainModule.require('electron');
+  var isWindows = process.platform === 'win32';
+  var namespace = global.__obsidianIntegrationTesting;
+  if (!namespace) { namespace = {}; global.__obsidianIntegrationTesting = namespace; }
+
+  function warn(error) { console.warn('Could not hide a new window of a hidden test instance', error); }
+  function getMaxRight() {
+    return Math.max.apply(null, electron.screen.getAllDisplays().map(function (display) { return display.bounds.x + display.bounds.width; }));
   }
-  function moveOffscreen(remote, win) {
-    win.setPosition(getMaxRight(remote) + ${String(OFFSCREEN_MARGIN_IN_PIXELS)}, 0);
+  function checkIsOffscreen(win) { return win.getPosition()[0] >= getMaxRight(); }
+  function moveOffscreen(win) { win.setPosition(getMaxRight() + ${String(OFFSCREEN_MARGIN_IN_PIXELS)}, 0); }
+  function checkIsVaultWindowOrPopout(win) {
+    var preferences = win.webContents.getLastWebPreferences();
+    return Boolean(preferences && preferences.webviewTag);
   }
+  /* The vault chooser and the help are known by their address only, so not before their page has loaded. */
+  function checkIsObsidianWindow(win) {
+    return checkIsVaultWindowOrPopout(win) || /\/(?:starter|help)\.html(?:[?#]|$)/.test(win.webContents.getURL());
+  }
+  /* Only for a window whose page has loaded: at its creation a window has no address yet. */
+  function checkIsPopout(win) { return win.webContents.getURL() === 'about:blank'; }
+  /* The Electron 8 of Obsidian 0.6.4 cannot say it. Such a window is left as it is. */
+  function checkIsFocusable(win) { return typeof win.isFocusable === 'function' && win.isFocusable(); }
   function giveFocusBack(win) {
-    if (isWindows && typeof win.isFocusable === 'function' && win.isFocusable() && win.isFocused()) {
+    if (isWindows && !win.isDestroyed() && checkIsFocusable(win) && win.isFocused()) { win.setFocusable(false); }
+  }
+  function giveFocusBackAfterPage(win) {
+    win.webContents.executeJavaScript(${JSON.stringify(WAIT_FOR_PAGE_FOCUS_EXPRESSION)}).then(function () { giveFocusBack(win); }).catch(function () { /* The window has closed. */ });
+  }
+  function watchFocus(win) {
+    if (isWindows) { win.on('focus', function () { giveFocusBackAfterPage(win); }); }
+  }
+  /* The windows created since the hiding was installed that Obsidian has neither maximized nor shown yet. */
+  var pendingWindows = new WeakSet();
+  /*
+   * Electron applies the position a window was created with, such as the saved one of a vault, only after it reported the
+   * window as created. Obsidian may maximize and show it right after that, so this runs just before the first of the two.
+   */
+  function hidePendingWindow(win) {
+    if (!pendingWindows.delete(win)) { return; }
+    try {
+      if (!checkIsObsidianWindow(win)) { return; }
+      moveOffscreen(win);
+      if (isWindows) { win.setFocusable(false); }
+    } catch (error) {
+      warn(error);
+    }
+  }
+  function hideBeforeFirstShow(win) {
+    var show = win.show;
+    win.show = function () {
+      win.show = show;
+      hidePendingWindow(win);
+      show.call(win);
+    };
+  }
+  /*
+   * Windows maximizes a window on a display, so one that is off-screen would come back. It gets the size of a maximized
+   * window where it is instead, and it reports itself as maximized.
+   */
+  function maximizeOffscreen(win) {
+    var maximize = win.maximize;
+    var unmaximize = win.unmaximize;
+    var isMaximized = win.isMaximized;
+    var normalSize = null;
+    function restoreNormalSize() {
+      var size = normalSize;
+      normalSize = null;
+      win.setSize(size[0], size[1]);
+    }
+    win.isMaximized = function () { return normalSize !== null || isMaximized.call(win); };
+    win.maximize = function () {
+      hidePendingWindow(win);
+      if (!checkIsOffscreen(win)) {
+        if (normalSize !== null) { restoreNormalSize(); }
+        maximize.call(win);
+        return;
+      }
+      if (normalSize !== null) { return; }
+      var maximizedSize = electron.screen.getPrimaryDisplay().workAreaSize;
+      normalSize = win.getSize();
+      win.setSize(maximizedSize.width, maximizedSize.height);
+      win.emit('maximize', {});
+    };
+    win.unmaximize = function () {
+      if (normalSize === null) { unmaximize.call(win); return; }
+      restoreNormalSize();
+      win.emit('unmaximize', {});
+    };
+  }
+  function onPopoutCreated(popout) {
+    try {
+      /* By now Electron has applied the position the page asked for. */
+      pendingWindows.delete(popout);
+      moveOffscreen(popout);
+      /* A window that is not focusable when it is shown never gives its page a focus event. */
+      if (isWindows) { popout.setFocusable(true); }
+      watchFocus(popout);
+    } catch (error) {
+      warn(error);
+    }
+  }
+  function watchWindow(win) {
+    maximizeOffscreen(win);
+    win.webContents.on('did-create-window', onPopoutCreated);
+  }
+  function hideOpenWindow(win) {
+    var wasOffscreen = checkIsOffscreen(win);
+    if (!wasOffscreen) {
+      var wasMaximized = win.isMaximized();
+      if (wasMaximized) { win.unmaximize(); }
+      moveOffscreen(win);
+      if (wasMaximized) { win.maximize(); }
+    }
+    if (checkIsPopout(win)) {
+      if (win.isFocused()) { giveFocusBackAfterPage(win); }
+    } else if (win.isVisible()) {
+      giveFocusBack(win);
+    } else if (isWindows) {
       win.setFocusable(false);
     }
-  }`;
-
-/**
- * Builds the expression that sends `vault-open` and, before Obsidian shows the
- * window it creates, moves that window off-screen and keeps it from taking the OS
- * focus. A window that cannot be moved never fails the open: it is only visible.
- *
- * @param ipcExpression - The expression that sends `vault-open`; it may yield a promise.
- * @returns The expression; it yields a promise of `hidden`, `no-bridge` or
- *   `no-new-window`, or of the error that stopped the move.
- */
-export function buildHiddenVaultOpenExpression(ipcExpression: string): string {
-  return `(function () {${SHARED_FUNCTIONS}
-    function listWindows(remote) {
-      try { return remote.BrowserWindow.getAllWindows(); } catch (listError) { return []; }
+    return !wasOffscreen;
+  }
+  function onWindowCreated(event, win) {
+    try {
+      pendingWindows.add(win);
+      hideBeforeFirstShow(win);
+      if (!checkIsVaultWindowOrPopout(win)) { return; }
+      moveOffscreen(win);
+      if (isWindows) { win.setFocusable(false); }
+      watchWindow(win);
+    } catch (error) {
+      warn(error);
     }
-    var remote = resolveRemote(window);
-    var knownIds = remote ? listWindows(remote).map(function (win) { return win.id; }) : [];
-    return Promise.resolve(${ipcExpression}).then(function () {
-      if (!remote) { return 'no-bridge'; }
-      try {
-        var newWindows = listWindows(remote).filter(function (win) { return knownIds.indexOf(win.id) === -1; });
-        newWindows.forEach(function (win) {
-          moveOffscreen(remote, win);
-          if (isWindows && typeof win.setFocusable === 'function' && !win.isVisible()) {
-            win.setFocusable(false);
-          }
-        });
-        return newWindows.length > 0 ? 'hidden' : 'no-new-window';
-      } catch (moveError) {
-        return String(moveError);
-      }
+  }
+
+  var isInstalled = Boolean(namespace.isWindowHidingInstalled);
+  if (isInstalled && !shouldCheckOpenWindows) { return 'already-installed'; }
+  var openWindows = electron.BrowserWindow.getAllWindows().filter(function (win) { return win.id === ownWindowId || checkIsObsidianWindow(win); });
+  if (!isInstalled) {
+    namespace.isWindowHidingInstalled = true;
+    electron.app.on('browser-window-created', onWindowCreated);
+    openWindows.forEach(function (win) {
+      watchWindow(win);
+      /* One that is open but has not the focus may get it later, for example when the popout above it closes. */
+      watchFocus(win);
     });
-  })()`;
-}
+  }
+  return openWindows.map(hideOpenWindow).some(Boolean) ? 'moved' : 'already-offscreen';
+}`;
 
 /**
- * Builds the expression that moves the page's own window just beyond the right edge
- * of all displays and gives the OS focus back.
+ * Builds the expression that hides the windows of the page's instance: every window Obsidian creates from now on, once per
+ * main process, and the ones already open.
  *
- * It returns `moved` on the first success, which matters on Electron 10-era builds:
- * polling on without a resolvable bridge hammers the renderer with CDP round-trips
- * during boot and intermittently prevents the workspace from initializing.
+ * It answers on the first success, which matters on Electron 10-era builds: polling on without a resolvable bridge
+ * hammers the renderer with CDP round-trips during boot and intermittently prevents the workspace from initializing.
  *
- * @param shouldSkipWhenOffscreen - Whether to leave a window already off-screen
- *   where it is, answering `already-offscreen`.
- * @returns The expression; it evaluates to `moved`, `already-offscreen`,
- *   `not-ready` or `no-bridge`.
+ * @param shouldCheckOpenWindows - Whether to look at the open windows again when an earlier call already hid the
+ *   instance.
+ * @returns The expression; it evaluates to `moved` (at least one open window was on-screen), `already-offscreen`,
+ *   `already-installed` (nothing was looked at), `not-ready` (the page has not loaded yet) or `no-bridge`.
  */
-export function buildMoveWindowOffscreenExpression(shouldSkipWhenOffscreen: boolean): string {
-  return `(function () {${SHARED_FUNCTIONS}
+export function buildHideWindowsExpression(shouldCheckOpenWindows: boolean): string {
+  return `(function () {${RESOLVE_REMOTE_FUNCTION}
     var remote = resolveRemote(window);
-    if (!remote || typeof remote.getCurrentWindow !== 'function') {
+    if (!remote || typeof remote.require !== 'function') {
       return (typeof window.app === 'undefined') ? 'not-ready' : 'no-bridge';
     }
-    var win = remote.getCurrentWindow();
-    if (${String(shouldSkipWhenOffscreen)} && win.getPosition()[0] >= getMaxRight(remote)) {
-      giveFocusBack(win);
-      return 'already-offscreen';
-    }
-    moveOffscreen(remote, win);
-    giveFocusBack(win);
-    return 'moved';
-  })()`;
-}
-
-/**
- * Builds the expression that wraps the page's `window.open`, so every popout opened
- * from it is moved off-screen before Obsidian shows it.
- *
- * The popout still takes the focus when it is shown, and gives it back at once.
- * Making it not focusable before it is shown would keep its page from ever getting a
- * `focus` event, which is what Obsidian moves `activeWindow` on. The hand-back
- * waits for a timer, so Obsidian's own `focus` listeners run first.
- *
- * Idempotent per page, and safe before the page has loaded: a page that wraps
- * `window.open` itself later wraps this wrapper.
- *
- * @returns The expression; it evaluates to `installed`, `already-installed` or `not-top`.
- */
-export function buildPopoutHidingExpression(): string {
-  return `(function () {
-    if (window.top !== window) { return 'not-top'; }
-    var namespace = window.__obsidianIntegrationTesting;
-    if (!namespace) { namespace = {}; window.__obsidianIntegrationTesting = namespace; }
-    if (!namespace.state) { namespace.state = {}; }
-    if (namespace.state.isPopoutHidingInstalled) { return 'already-installed'; }
-    namespace.state.isPopoutHidingInstalled = true;${SHARED_FUNCTIONS}
-    var originalOpen = window.open;
-    window.open = function () {
-      var popout = originalOpen.apply(this, arguments);
-      try {
-        var remote = popout && resolveRemote(popout);
-        if (remote) {
-          var win = remote.getCurrentWindow();
-          moveOffscreen(remote, win);
-          popout.addEventListener('focus', function () {
-            window.setTimeout(function () {
-              try { giveFocusBack(win); } catch (focusError) { /* The popout has closed. */ }
-            }, 0);
-          });
-        }
-      } catch (popoutError) {
-        console.warn('Could not hide the popout window of a hidden test instance', popoutError);
-      }
-      return popout;
-    };
-    return 'installed';
+    var callInMainProcess = ${JSON.stringify(`(${HIDE_WINDOWS_FUNCTION})`)} + '(' + remote.getCurrentWindow().id + ', ${String(shouldCheckOpenWindows)})';
+    return remote.require('vm').runInThisContext(callInMainProcess);
   })()`;
 }

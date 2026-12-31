@@ -85,6 +85,26 @@ interface RegisteredVault {
 }
 
 /**
+ * One popout of a restored layout.
+ */
+interface RestoredPopoutState {
+  /**
+  Whether the popout still holds the OS focus.
+  */
+  readonly isFocusHeld: boolean;
+
+  /**
+  Whether Obsidian sees the popout as maximized.
+  */
+  readonly isMaximized: boolean;
+
+  /**
+  Whether the popout sits beyond the right edge of every display.
+  */
+  readonly isOffscreen: boolean;
+}
+
+/**
  * The observable state of the owned window, sampled inside Obsidian.
  */
 interface WindowState {
@@ -218,6 +238,62 @@ async function readBrowserWebSocketUrl(cdpUrl: string): Promise<string> {
   return info.webSocketDebuggerUrl;
 }
 
+const RESTORED_POPOUTS: RestoredPopoutState[] = [
+  { isFocusHeld: false, isMaximized: false, isOffscreen: true },
+  { isFocusHeld: false, isMaximized: true, isOffscreen: true }
+];
+
+/**
+ * Reads the popouts of the instance, the maximized one last. Runs serialized inside Obsidian.
+ *
+ * @returns The state of each popout.
+ */
+function readRestoredPopouts(): RestoredPopoutState[] {
+  const { BrowserWindow, screen } = globalThis.electron.remote;
+  const maxRight = Math.max(...screen.getAllDisplays().map((display) => display.bounds.x + display.bounds.width));
+  return BrowserWindow.getAllWindows()
+    .filter((browserWindow) => browserWindow.webContents.getURL() === 'about:blank')
+    .map((popout) => ({
+      // The typings declare `isFocusable()` as returning nothing; it returns a boolean.
+      isFocusHeld: popout.isFocused() && (popout.isFocusable as () => boolean)(),
+      isMaximized: popout.isMaximized(),
+      isOffscreen: (popout.getPosition()[0] ?? 0) >= maxRight
+    }))
+    .sort((a, b) => Number(a.isMaximized) - Number(b.isMaximized));
+}
+
+/**
+ * Run through `invoke` rather than `evalInObsidian`: it needs nothing but Electron, so it works in whichever page of the
+ * vault answers, a popout's included.
+ */
+const RESTORED_POPOUTS_EXPR = `JSON.stringify((${getFunctionExpressionString(readRestoredPopouts)})())`;
+
+/**
+ * Writes a saved layout with two popouts, the second one maximized, into a config folder.
+ *
+ * @param configPath - The config folder.
+ */
+function writeLayoutWithPopouts(configPath: string): void {
+  function buildTabs(id: string): object {
+    return { children: [{ id: `${id}-leaf`, state: { state: {}, type: 'empty' }, type: 'leaf' }], id: `${id}-tabs`, type: 'tabs' };
+  }
+
+  function buildPopout(id: string, shouldMaximize: boolean): object {
+    return { children: [buildTabs(id)], direction: 'vertical', height: 600, id, maximize: shouldMaximize, type: 'window', width: 700, x: 200, y: 200 };
+  }
+
+  mkdirSync(configPath, { recursive: true });
+  writeFileSync(
+    join(configPath, 'workspace.json'),
+    JSON.stringify({
+      active: 'main-leaf',
+      floating: { children: [buildPopout('normal', false), buildPopout('maximized', true)], id: 'floating', type: 'floating' },
+      lastOpenFiles: [],
+      main: { children: [buildTabs('main')], direction: 'vertical', id: 'main', type: 'split' }
+    })
+  );
+}
+
 describe('connect-to-cdp integration', () => {
   it('opens a temp vault, evaluates, and removes the vault on dispose', async () => {
     const connection = await connectToCdp();
@@ -303,7 +379,7 @@ describe('connect-to-cdp integration', () => {
     try {
       expect(await connection.evalInObsidian({ callback: samplePopoutState })).toStrictEqual(HIDDEN_POPOUT_STATE);
 
-      // The wrapper of `window.open` goes with the page, so a reloaded page needs its own.
+      // A reload drops everything the harness put in the page, and the popouts must stay hidden without it.
       const timeOriginBefore = await connection.invoke('String(performance.timeOrigin)');
       await connection.invoke('(window.setTimeout(function () { window.location.reload(); }, 50), "reloading")');
       await vi.waitFor(async () => {
@@ -313,6 +389,47 @@ describe('connect-to-cdp integration', () => {
       expect(await connection.evalInObsidian({ callback: samplePopoutState })).toStrictEqual(HIDDEN_POPOUT_STATE);
     } finally {
       await connection.dispose();
+    }
+  }, LAUNCH_TIMEOUT_IN_MILLISECONDS);
+
+  it('hides the popouts a saved layout reopens while the vault boots', async () => {
+    const vaultPath = mkdtempSync(join(tmpdir(), 'connect-to-cdp-popouts-'));
+    try {
+      writeLayoutWithPopouts(join(vaultPath, '.obsidian'));
+      const connection = await connectToCdp({ isObsidianAppVisible: false, vault: vaultPath });
+      try {
+        await vi.waitFor(async () => {
+          expect(JSON.parse(await connection.invoke(RESTORED_POPOUTS_EXPR))).toStrictEqual(RESTORED_POPOUTS);
+        }, { interval: 500, timeout: 10_000 });
+      } finally {
+        await connection.dispose();
+      }
+    } finally {
+      rmSync(vaultPath, { force: true, recursive: true });
+    }
+  }, LAUNCH_TIMEOUT_IN_MILLISECONDS);
+
+  it('hides the vault window it opens from the starter screen before it is shown, and its popouts', async () => {
+    const vaultPath = mkdtempSync(join(tmpdir(), 'connect-to-cdp-starter-'));
+    const logSpy = vi.spyOn(console, 'warn');
+    try {
+      writeLayoutWithPopouts(join(vaultPath, CONFIG_DIRECTORY));
+      const connection = await connectToCdp({ configDirectory: CONFIG_DIRECTORY, isObsidianAppVisible: false, vault: vaultPath });
+      try {
+        await vi.waitFor(async () => {
+          expect(JSON.parse(await connection.invoke(RESTORED_POPOUTS_EXPR))).toStrictEqual(RESTORED_POPOUTS);
+        }, { interval: 500, timeout: 10_000 });
+      } finally {
+        await connection.dispose();
+      }
+
+      const messages = logSpy.mock.calls.map((call) => String(call[0]));
+      // The starter window was hidden in time, so nothing the instance opened after it may have been found on screen.
+      expect(messages).toContainEqual(expect.stringContaining('Moved owned Obsidian window off-screen'));
+      expect(messages).not.toContainEqual(expect.stringContaining('was on-screen once its vault was ready'));
+    } finally {
+      logSpy.mockRestore();
+      rmSync(vaultPath, { force: true, recursive: true });
     }
   }, LAUNCH_TIMEOUT_IN_MILLISECONDS);
 

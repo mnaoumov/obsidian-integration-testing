@@ -43,13 +43,13 @@ import { getTemporaryVault } from '../vitest/global-setup.ts';
 import { withoutFocusEmulation } from './page-focus.ts';
 
 const REGISTRATION_TIMEOUT_IN_MILLISECONDS = 60_000;
+const SAVED_X = 100;
 
 /**
-How the second vault's window stands on the desktop.
+How a window stood on the desktop at the moment Obsidian first showed it.
 */
-interface HiddenWindowState {
-  readonly hasPageFocus: boolean;
-  readonly isFocusableOnWindows: boolean;
+interface FirstShowState {
+  readonly canTakeFocusOnWindows: boolean;
   readonly isOffscreen: boolean;
 }
 
@@ -109,11 +109,88 @@ describe('owned instance worker attach', () => {
  * so every `evalInObsidian({ vaultPath: fresh })` mis-routed to the shared window
  * (the closure saw the shared vault's name and none of the fresh vault's plugins).
  */
+/**
+ * Runs in Obsidian's main process and watches the next window it creates, because only there is a window seen at the
+ * moment it is shown. Its later state cannot tell a window hidden in time from one that was moved off the screen.
+ */
+const WATCH_NEXT_WINDOW_SOURCE = `(function () {
+  var electron = process.mainModule.require('electron');
+  global.__obsidianIntegrationTesting = global.__obsidianIntegrationTesting || {};
+  global.__obsidianIntegrationTesting.firstShowState = null;
+  electron.app.once('browser-window-created', function (event, win) {
+    win.once('show', function () {
+      var maxRight = Math.max.apply(null, electron.screen.getAllDisplays().map(function (display) { return display.bounds.x + display.bounds.width; }));
+      global.__obsidianIntegrationTesting.firstShowState = {
+        canTakeFocusOnWindows: process.platform === 'win32' && win.isFocusable(),
+        isOffscreen: win.getPosition()[0] >= maxRight
+      };
+    });
+  });
+})()`;
+
+/**
+ * Builds a script for Obsidian's main process that closes a vault's window and saves where the next one is to open, on
+ * screen, as a window closed by a person leaves it.
+ *
+ * @param vaultPath - The vault.
+ * @param isMaximized - Whether the window was maximized when it was closed.
+ * @returns The script. It evaluates to a promise that settles once the window has closed and the state is saved.
+ */
+function buildSaveWindowOnScreenSource(vaultPath: string, isMaximized: boolean): string {
+  return `(function () {
+  var fs = process.mainModule.require('fs');
+  var electron = process.mainModule.require('electron');
+  var userDataPath = electron.app.getPath('userData');
+  var vaults = JSON.parse(fs.readFileSync(userDataPath + '/obsidian.json', 'utf8')).vaults;
+  var vaultId = Object.keys(vaults).find(function (id) { return vaults[id].path === ${JSON.stringify(vaultPath)}; });
+  function findWindow() {
+    return Promise.all(electron.BrowserWindow.getAllWindows().map(function (win) {
+      return win.webContents.executeJavaScript('window.app ? app.vault.adapter.getBasePath() : ""').then(function (basePath) { return basePath === ${JSON.stringify(vaultPath)} ? win : null; });
+    })).then(function (wins) { return wins.find(Boolean); });
+  }
+  return findWindow().then(function (win) {
+    return new Promise(function (resolve) {
+      win.once('closed', function () {
+        fs.writeFileSync(userDataPath + '/' + vaultId + '.json', JSON.stringify({ height: 500, isMaximized: ${String(isMaximized)}, width: 700, x: ${String(SAVED_X)}, y: 100 }));
+        resolve(vaultId);
+      });
+      win.close();
+    });
+  });
+})()`;
+}
+
+const FIRST_SHOW_STATE_SOURCE = 'JSON.stringify(global.__obsidianIntegrationTesting.firstShowState)';
+
 describe('second registered vault routes to its own window', () => {
   const FRESH_PLUGIN_ID = 'second-vault-fixture';
   const vault = new TemporaryVault();
 
+  async function runInMainProcess(source: string): Promise<unknown> {
+    return await evalInObsidian({
+      callback({ mainProcessSource }): unknown {
+        const vm = globalThis.electron.remote.require('node:vm') as typeof import('node:vm');
+        return vm.runInThisContext(mainProcessSource);
+      },
+      input: { mainProcessSource: source }
+    });
+  }
+
+  async function readFirstShowState(): Promise<FirstShowState | null> {
+    return JSON.parse(String(await runInMainProcess(FIRST_SHOW_STATE_SOURCE))) as FirstShowState | null;
+  }
+
+  async function sendToMainProcess(channel: string, ...channelArguments: unknown[]): Promise<void> {
+    await evalInObsidian({
+      callback({ ipcArguments, name }): void {
+        globalThis.electron.ipcRenderer.sendSync(name, ...ipcArguments);
+      },
+      input: { ipcArguments: channelArguments, name: channel }
+    });
+  }
+
   beforeAll(async () => {
+    await runInMainProcess(WATCH_NEXT_WINDOW_SOURCE);
     vault.populate({
       '.obsidian/community-plugins.json': JSON.stringify([]),
       [`.obsidian/plugins/${FRESH_PLUGIN_ID}/main.js`]: 'const { Plugin } = require(\'obsidian\'); class P extends Plugin { onload() {} } module.exports = P; exports.default = P;',
@@ -154,24 +231,46 @@ describe('second registered vault routes to its own window', () => {
     expect(view.basePath).not.toBe(inject('temporaryVaultPath'));
   });
 
-  it('hides the window it opened, as the global setup hid the first one', async () => {
-    const state = await evalInObsidian({
-      callback(): HiddenWindowState {
-        const ownWindow = globalThis.electron.remote.getCurrentWindow();
-        // The typings declare `isFocusable()` as returning nothing; it returns a boolean.
-        const isFocusable = (ownWindow.isFocusable as () => boolean)();
-        return {
-          hasPageFocus: document.hasFocus(),
-          isFocusableOnWindows: process.platform === 'win32' && isFocusable,
-          isOffscreen: window.screenX >= window.screen.width
-        };
+  it('hides the window it opened before Obsidian showed it', async () => {
+    expect(await readFirstShowState()).toStrictEqual({ canTakeFocusOnWindows: false, isOffscreen: true });
+
+    const hasPageFocus = await evalInObsidian({
+      callback(): boolean {
+        return document.hasFocus();
       },
       vaultPath: vault.path
     });
-
-    // Never focusable, not even once: the window was hidden before Obsidian showed it.
-    expect(state).toStrictEqual({ hasPageFocus: true, isFocusableOnWindows: false, isOffscreen: true });
+    expect(hasPageFocus).toBe(true);
   });
+
+  it('hides the vault chooser before Obsidian shows it', async () => {
+    await runInMainProcess(WATCH_NEXT_WINDOW_SOURCE);
+    await sendToMainProcess('starter');
+    await vi.waitFor(async () => {
+      expect(await readFirstShowState()).toStrictEqual({ canTakeFocusOnWindows: false, isOffscreen: true });
+    }, { interval: 200, timeout: 10_000 });
+    await runInMainProcess(`process.mainModule.require('electron').BrowserWindow.getAllWindows()
+      .filter(function (win) { return win.webContents.getURL().endsWith('starter.html'); })
+      .forEach(function (win) { win.destroy(); })`);
+  });
+
+  it.each([false, true])('hides a vault window saved on screen before Obsidian shows it (maximized: %s)', async (isMaximized) => {
+    await runInMainProcess(buildSaveWindowOnScreenSource(vault.path, isMaximized));
+    await runInMainProcess(WATCH_NEXT_WINDOW_SOURCE);
+    await sendToMainProcess('vault-open', vault.path, false);
+    await vi.waitFor(async () => {
+      expect(await readFirstShowState()).toStrictEqual({ canTakeFocusOnWindows: false, isOffscreen: true });
+    }, { interval: 200, timeout: 10_000 });
+    await vi.waitFor(async () => {
+      const x = await evalInObsidian({
+        callback(): number | undefined {
+          return globalThis.electron.remote.getCurrentWindow().getPosition()[0];
+        },
+        vaultPath: vault.path
+      });
+      expect(x).toBeGreaterThan(SAVED_X);
+    }, { interval: 500, timeout: 30_000 });
+  }, REGISTRATION_TIMEOUT_IN_MILLISECONDS);
 });
 
 /*
