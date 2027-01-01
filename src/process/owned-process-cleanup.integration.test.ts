@@ -2,7 +2,10 @@ import type { ChildProcess } from 'node:child_process';
 import type { Socket } from 'node:net';
 
 import { spawn } from 'node:child_process';
-import { connect } from 'node:net';
+import {
+  connect,
+  createServer
+} from 'node:net';
 import process from 'node:process';
 import {
   expect,
@@ -12,7 +15,7 @@ import {
 import { assertNonNullable } from '../type-guards.ts';
 import {
   killProcessTree,
-  killProcessTreeByPidAsync
+  killProcessTreeAsync
 } from './kill-process-tree.ts';
 import {
   buildHostPortOwnerQuery,
@@ -59,14 +62,45 @@ it('releases an owned listener while the harness event loop keeps running', asyn
       heartbeatCount++;
     }, HEARTBEAT_INTERVAL_IN_MILLISECONDS);
     try {
-      await killProcessTreeByPidAsync(pid);
-      expect(await listPortOwnerPids(params)).toEqual([]);
+      await killProcessTreeAsync(child);
       expect(checkIsProcessAlive(pid)).toBe(false);
+      expect(await listPortOwnerPids(params)).toEqual([]);
       expect(heartbeatCount).toBeGreaterThan(0);
       expect(failures).toEqual([]);
     } finally {
       clearInterval(heartbeat);
     }
+  } finally {
+    if (child.pid !== undefined && checkIsProcessAlive(child.pid)) {
+      killProcessTree(child);
+    }
+  }
+}, TEST_TIMEOUT_IN_MILLISECONDS);
+
+// Closing thousands of sockets keeps the dying process on its port for a while after its PID already reads as dead, as a busy machine does.
+it.runIf(process.platform === 'win32')('returns only once a slowly dying child has released its port', async () => {
+  const child = spawn(process.execPath, [
+    '-e',
+    `
+    const SOCKET_COUNT = 5000;
+    const { createSocket } = require('node:dgram');
+    let boundCount = 0;
+    for (let index = 0; index < SOCKET_COUNT; index++) {
+      createSocket('udp4').bind(0, '127.0.0.1', () => {
+        boundCount++;
+        if (boundCount === SOCKET_COUNT) {
+          const server = require('node:net').createServer();
+          server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+        }
+      });
+    }
+  `
+  ], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  try {
+    const port = Number(await readFirstLine(child));
+    await killProcessTreeAsync(child);
+    // Binding the port asks at once, where a `netstat` run could outlast the delay under test.
+    await expect(listenAndClose(port)).resolves.toBeUndefined();
   } finally {
     if (child.pid !== undefined && checkIsProcessAlive(child.pid)) {
       killProcessTree(child);
@@ -125,6 +159,18 @@ it('lists only the listener, never a client of the port', async () => {
     }
   }
 }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+async function listenAndClose(port: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.close(() => {
+        resolve();
+      });
+    });
+  });
+}
 
 async function readFirstLine(child: ChildProcess): Promise<string> {
   return new Promise<string>((resolve, reject) => {

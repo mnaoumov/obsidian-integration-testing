@@ -139,18 +139,33 @@ interface WindowState {
 
 /**
  * Samples the owned window's position and liveness from inside Obsidian, after a
- * short delay so `requestAnimationFrame` has time to fire. Serialized to a string
+ * short delay and once enough animation frames were drawn. A busy machine may draw
+ * only a few frames per second, so the frames get a deadline rather than a fixed
+ * window; a frozen renderer draws none and reaches it. Serialized to a string
  * and run via {@link CdpConnection.invoke}; returns a JSON {@link WindowState}.
  *
  * @returns A promise resolving to the JSON-serialized {@link WindowState}.
  */
 async function sampleWindowState(): Promise<string> {
-  const RAF_ALIVE_THRESHOLD = 10;
-  const SAMPLE_DELAY_IN_MILLISECONDS = 800;
+  const RAF_ALIVE_COUNT = 10;
+  const RAF_TIMEOUT_IN_MILLISECONDS = 15_000;
+  const SETTLE_DELAY_IN_MILLISECONDS = 800;
   let rafCount = 0;
-  requestAnimationFrame(tick);
+  const framesDrawn = new Promise<void>((resolve) => {
+    requestAnimationFrame(tick);
+
+    function tick(): void {
+      rafCount++;
+      if (rafCount >= RAF_ALIVE_COUNT) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(tick);
+    }
+  });
   // Runs serialized inside Obsidian, so `sleep` is the Obsidian runtime global.
-  await sleep(SAMPLE_DELAY_IN_MILLISECONDS);
+  await sleep(SETTLE_DELAY_IN_MILLISECONDS);
+  await Promise.race([framesDrawn, sleep(RAF_TIMEOUT_IN_MILLISECONDS)]);
   const ownWindow = globalThis.electron.remote.getCurrentWindow();
   // The typings declare `isFocusable()` as returning nothing; it returns a boolean.
   const isFocusable = (ownWindow.isFocusable as () => boolean)();
@@ -158,14 +173,9 @@ async function sampleWindowState(): Promise<string> {
     hasPageFocus: document.hasFocus(),
     isFocusHeld: ownWindow.isFocused() && isFocusable,
     isOffscreen: window.screenX >= window.screen.width,
-    rafFired: rafCount > RAF_ALIVE_THRESHOLD,
+    rafFired: rafCount >= RAF_ALIVE_COUNT,
     visibility: document.visibilityState
   });
-
-  function tick(): void {
-    rafCount++;
-    requestAnimationFrame(tick);
-  }
 }
 
 const HIDDEN_POPOUT_STATE: PopoutState = {

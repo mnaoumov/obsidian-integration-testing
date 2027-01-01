@@ -29,6 +29,7 @@ import type { ProcessExitInfo } from '../../process/process-exit-message.ts';
 import { log } from '../../log.ts';
 import {
   killProcessTree,
+  killProcessTreeAsync,
   killProcessTreeByPid,
   killProcessTreeByPidAsync
 } from '../../process/kill-process-tree.ts';
@@ -282,9 +283,7 @@ export async function launchOwnedObsidianInstance(
     clearOwnedInstanceExitMarker(port);
     livenessServer.close();
     const portOwnerPids = await listOwnedInstancePortOwnerPidsAsync(port);
-    if (child.pid !== undefined) {
-      await killProcessTreeByPidAsync(child.pid);
-    }
+    await killProcessTreeAsync(child);
     for (const pid of portOwnerPids) {
       if (pid === child.pid) {
         continue;

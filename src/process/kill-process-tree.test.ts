@@ -1,3 +1,6 @@
+import type { ChildProcess } from 'node:child_process';
+
+import { EventEmitter } from 'node:events';
 import process from 'node:process';
 import {
   afterEach,
@@ -13,7 +16,10 @@ import type { ExecResult } from './exec.ts';
 import { log } from '../log.ts';
 import { assertNonNullable } from '../type-guards.ts';
 import { exec } from './exec.ts';
-import { killProcessTreeByPidAsync } from './kill-process-tree.ts';
+import {
+  killProcessTreeAsync,
+  killProcessTreeByPidAsync
+} from './kill-process-tree.ts';
 import { checkIsProcessAlive } from './process-liveness.ts';
 
 vi.mock('./exec.ts', () => ({ exec: vi.fn() }));
@@ -140,4 +146,65 @@ describe('asynchronous process tree termination', () => {
     expect(hasFinished).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  describe('of a child of this run', () => {
+    it('waits for the exit event of a child whose PID already reads as dead', async () => {
+      vi.useFakeTimers();
+      vi.mocked(checkIsProcessAlive).mockReturnValue(false);
+      const child = createChild();
+      let hasFinished = false;
+      const cleanup = killProcessTreeAsync(child).then(() => {
+        hasFinished = true;
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(hasFinished).toBe(false);
+      child.emit('exit', 1, null);
+      await cleanup;
+      expect(log).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([
+      { exitCode: 0, signalCode: null },
+      { exitCode: null, signalCode: 'SIGKILL' as const }
+    ])('does not wait for a child that has already exited with $exitCode / $signalCode', async (state) => {
+      vi.mocked(checkIsProcessAlive).mockReturnValue(false);
+      const child = createChild(state);
+      await killProcessTreeAsync(child);
+      expect(child.listenerCount('exit')).toBe(0);
+    });
+
+    it('returns to the caller when the child survives the kill, so the caller can escalate', async () => {
+      vi.useFakeTimers();
+      vi.mocked(exec).mockResolvedValue({ exitCode: 0, exitSignal: null, stderr: '', stdout: '' });
+      const child = createChild();
+      const cleanup = killProcessTreeAsync(child);
+      await vi.advanceTimersByTimeAsync(1000);
+      await cleanup;
+      expect(child.listenerCount('exit')).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('stops waiting for a child that never finishes exiting, and says so', async () => {
+      vi.useFakeTimers();
+      vi.mocked(checkIsProcessAlive).mockReturnValue(false);
+      const child = createChild();
+      const cleanup = killProcessTreeAsync(child);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await cleanup;
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(`PID ${String(PID)} was killed but did not finish exiting within 10000ms`));
+      expect(child.listenerCount('exit')).toBe(0);
+    });
+
+    it('does nothing for a child that was never started', async () => {
+      await killProcessTreeAsync(createChild({ pid: undefined }));
+      expect(checkIsProcessAlive).not.toHaveBeenCalled();
+      expect(exec).not.toHaveBeenCalled();
+    });
+  });
 });
+
+function createChild(state: Partial<Pick<ChildProcess, 'exitCode' | 'pid' | 'signalCode'>> = {}): ChildProcess {
+  // eslint-disable-next-line unicorn/prefer-event-target -- This doubles for a `ChildProcess`, which IS an `EventEmitter`; the code under test calls `.once(...)` / `.off(...)` on it.
+  return Object.assign(new EventEmitter(), { exitCode: null, pid: PID, signalCode: null, ...state }) as ChildProcess;
+}

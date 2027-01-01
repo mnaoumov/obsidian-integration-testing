@@ -121,6 +121,7 @@
     "lavapipe",
     "libgbm",
     "libnss",
+    "libuv",
     "linecap",
     "linejoin",
     "linkinator",
