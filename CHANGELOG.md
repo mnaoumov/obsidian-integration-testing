@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 19.3.0
+
+This release has 1 new feature and 9 fixes. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **eval:** let clickElement take a getter, asked again on every poll
+
+### Fixed
+
+- **desktop:** run in the vault's own window when it has popouts open
+- **vault:** have Obsidian take the files `syncToDevice` pushes into an open vault
+- **desktop:** hide every window of a hidden run from the main process
+- **eval:** end a hung pollInObsidian with its test, and name it in the failure
+- **desktop:** repeat a download after a 5xx or 429 answer or a broken connection
+- **input:** type no letter for a shortcut pressed with pressKey
+- **android:** name the host's socket filter when an emulator exits or wedges
+- **vault:** send trashed files to the vault's own .trash, not the system trash
+- **desktop:** end the whole owned Obsidian when its launching process is killed
+
 ## 19.2.0
 
 This release has 2 new features, 7 fixes and 3 documentation changes. 14 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
