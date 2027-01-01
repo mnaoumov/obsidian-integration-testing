@@ -47,6 +47,7 @@ const rootConfigFiles = [
   'vitest.config.ts'
 ];
 const sourceFiles = ['src/**/*.ts', 'docs/**/*.ts'];
+const shippedFiles = ['src/**/*.ts'];
 const scriptFiles = ['scripts/**/*.ts'];
 const testFiles = ['**/*.test.ts'];
 const allFiles = [...sourceFiles, ...scriptFiles, ...rootConfigFiles];
@@ -367,6 +368,17 @@ function getImportXConfigs(): Linter.Config[] {
       files: rootConfigFiles,
       rules: {
         'import-x/no-default-export': 'off'
+      }
+    },
+    {
+      /*
+       * Installing this package does not install its `devDependencies`, so a shipped module that imports one fails
+       * for the user while lint, types and tests here stay green. The rule allows them by default.
+       */
+      files: shippedFiles,
+      ignores: testFiles,
+      rules: {
+        'import-x/no-extraneous-dependencies': ['error', { devDependencies: false }]
       }
     }
   ]);

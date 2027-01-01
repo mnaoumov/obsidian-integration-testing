@@ -24,7 +24,7 @@ They are opt-in.
 - **Vitest:** add `obsidian-integration-testing/vitest-matchers` to the integration project's `setupFiles`, after `obsidian-integration-testing/vitest-setup`.
 - **Jest:** add `obsidian-integration-testing/jest-matchers` to `setupFilesAfterEnv`. It registers on the `expect` global Jest injects, so `setupFiles`, which runs before `expect` exists, and `injectGlobals: false` both fail with a message saying so.
 
-Either module also declares the matchers on the framework's `Matchers` types (for Jest, both the `expect` package's and `@types/jest`'s `jest.Matchers`). For another framework, pass `obsidianVaultMatchers` from the main entry to its `expect.extend`.
+Either module also declares the matchers on the framework's `Matchers` types (for Jest, both the `expect` package's and `@types/jest`'s `jest.Matchers`). On Vitest 4 that declaration needs `skipLibCheck: true` in your `tsconfig.json`, because it repeats the type parameters Vitest 5 gives `Matchers`. For another framework, pass `obsidianVaultMatchers` from the main entry to its `expect.extend`.
 
 ## The matchers
 

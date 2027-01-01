@@ -19,6 +19,7 @@ You also need:
 
 - [Obsidian](https://obsidian.md/download) (the desktop app) installed, so the harness has a shell to launch.
 - [Node.js](https://nodejs.org/) 22+ — the transport uses the built-in `WebSocket` and `fetch` globals.
+- `vitest` 4.0.1 or newer (4.x or 5.x), or `jest` 28.1.3 or newer (28.x, 29.x or 30.x). Both are optional peer dependencies: install the one you use.
 
 ## Wire up your runner
 
