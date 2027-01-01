@@ -190,9 +190,9 @@ describe('asynchronous process tree termination', () => {
       vi.mocked(checkIsProcessAlive).mockReturnValue(false);
       const child = createChild();
       const cleanup = killProcessTreeAsync(child);
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       await cleanup;
-      expect(log).toHaveBeenCalledWith(expect.stringContaining(`PID ${String(PID)} was killed but did not finish exiting within 10000ms`));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(`PID ${String(PID)} was killed but did not finish exiting within 30000ms`));
       expect(child.listenerCount('exit')).toBe(0);
     });
 

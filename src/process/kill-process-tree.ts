@@ -20,7 +20,8 @@ const PROCESS_EXIT_TIMEOUT_IN_MILLISECONDS = 1000;
 const PROCESS_EXIT_POLL_INTERVAL_IN_MILLISECONDS = 50;
 
 // How long a dying child may take to close its handles. The wait ends on the child's `exit` event, so only a stuck one spends it.
-const HANDLE_RELEASE_TIMEOUT_IN_MILLISECONDS = 10_000;
+// On a busy machine an Obsidian instance took more than 12 s, so 10 s was too short.
+const HANDLE_RELEASE_TIMEOUT_IN_MILLISECONDS = 30_000;
 
 /**
  * Kills a child process and its entire process tree.
