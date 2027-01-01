@@ -19,6 +19,10 @@ const TASKKILL_TIMEOUT_IN_MILLISECONDS = 5000;
 const PROCESS_EXIT_TIMEOUT_IN_MILLISECONDS = 1000;
 const PROCESS_EXIT_POLL_INTERVAL_IN_MILLISECONDS = 50;
 
+// How long a dying child may take to close its handles. The wait ends on the child's `exit` event, so only a stuck one spends it.
+// On a busy machine an Obsidian instance took more than 12 s, so 10 s was too short.
+const HANDLE_RELEASE_TIMEOUT_IN_MILLISECONDS = 30_000;
+
 /**
  * Kills a child process and its entire process tree.
  *
@@ -30,6 +34,32 @@ export function killProcessTree(child: ChildProcess): void {
   }
 
   killProcessTreeByPid(child.pid);
+}
+
+/**
+ * Kills a child process and its entire process tree without blocking the harness
+ * event loop, and returns once the child has released its handles: its listening
+ * ports are free and its files can be deleted.
+ *
+ * Prefer it to {@link killProcessTreeByPidAsync} for a process this run spawned.
+ * On Windows a PID reads as dead as soon as the process starts to terminate, while
+ * its handles are still open. Only the child's `exit` event marks the real end.
+ *
+ * @param child - The child process to kill.
+ */
+export async function killProcessTreeAsync(child: ChildProcess): Promise<void> {
+  if (child.pid === undefined) {
+    return;
+  }
+
+  await killProcessTreeByPidAsync(child.pid);
+
+  // One that survived the kill is the caller's to escalate; waiting longer for it here would only delay that.
+  if (checkIsProcessAlive(child.pid)) {
+    return;
+  }
+
+  await waitForChildExit(child);
 }
 
 /**
@@ -73,6 +103,9 @@ export function killProcessTreeByPid(pid: number): void {
 /**
  * Kills a process tree without blocking the harness event loop. A stalled
  * Windows WMI tree walk is bounded and falls back to direct termination.
+ *
+ * On Windows the process may still hold its ports and files for a moment when
+ * this returns. For a child of this run, use {@link killProcessTreeAsync}.
  *
  * @param pid - The process whose tree to kill.
  */
@@ -129,8 +162,36 @@ function terminateIfStillAlive(pid: number): void {
 }
 
 /**
- * Gives a terminated process time to release its handles before the caller
- * checks for survivors. Command completion does not imply process exit.
+ * Waits for a dead child's `exit` event, which comes only once the operating
+ * system has closed the child's handles.
+ *
+ * @param child - The child process, already killed.
+ */
+async function waitForChildExit(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+
+  await new Promise<void>((resolve) => {
+    const timeoutId = setTimeout(() => {
+      child.off('exit', finish);
+      log(
+        `[kill-process-tree] PID ${String(child.pid)} was killed but did not finish exiting within ${String(HANDLE_RELEASE_TIMEOUT_IN_MILLISECONDS)}ms; its ports and files may still be held.`
+      );
+      resolve();
+    }, HANDLE_RELEASE_TIMEOUT_IN_MILLISECONDS);
+    child.once('exit', finish);
+
+    function finish(): void {
+      clearTimeout(timeoutId);
+      resolve();
+    }
+  });
+}
+
+/**
+ * Gives a terminated process time to die before the caller checks for
+ * survivors. Command completion does not imply process exit.
  *
  * @param pid - The process whose exit to observe.
  */

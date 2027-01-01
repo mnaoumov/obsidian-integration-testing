@@ -34,6 +34,8 @@ import {
 const INLINE_PLUGIN_ID = 'oit-coverage-inline';
 const EXTERNAL_PLUGIN_ID = 'oit-coverage-external';
 const SETUP_TIMEOUT_IN_MILLISECONDS = 120_000;
+const RELOAD_TIMEOUT_IN_MILLISECONDS = 60_000;
+const RELOAD_POLL_INTERVAL_IN_MILLISECONDS = 200;
 // The line of `return 'positive'` in the fixture's classify.ts.
 const POSITIVE_RETURN_LINE = 3;
 
@@ -146,6 +148,19 @@ async function readReport(): Promise<IstanbulCoverageMapData> {
   return JSON.parse(await readFile(path.join(coverageDirectory, 'coverage-final.json'), 'utf-8')) as IstanbulCoverageMapData;
 }
 
+// A busy machine can take longer over a reload than any fixed delay, so this waits for a new page with a ready layout.
+async function reloadAndWaitUntilReady(): Promise<void> {
+  const timeOriginBefore = await connection.invoke('performance.timeOrigin');
+  await connection.invoke('window.setTimeout(() => window.location.reload(), 50); 1');
+  await expect.poll(
+    async () =>
+      await connection.invoke(
+        `performance.timeOrigin !== ${timeOriginBefore} && window.app?.plugins && window.app.workspace?.layoutReady ? 'ready' : 'not ready'`
+      ),
+    { interval: RELOAD_POLL_INTERVAL_IN_MILLISECONDS, timeout: RELOAD_TIMEOUT_IN_MILLISECONDS }
+  ).toBe('ready');
+}
+
 beforeAll(async () => {
   fixtureRoot = await mkdtemp(path.join(tmpdir(), 'oit-plugin-coverage-'));
   coverageDirectory = path.join(fixtureRoot, 'coverage');
@@ -191,10 +206,7 @@ describe('plugin coverage', () => {
     const before = readFunctionCount(findFile(await readReport(), INLINE_PLUGIN_ID), 'classify');
     await callClassify(INLINE_PLUGIN_ID, 5);
     await connection.takePluginCoverage();
-    await connection.invoke('window.setTimeout(() => window.location.reload(), 50); 1');
-    await new Promise((resolve) => {
-      setTimeout(resolve, 3000);
-    });
+    await reloadAndWaitUntilReady();
 
     const after = readFunctionCount(findFile(await readReport(), INLINE_PLUGIN_ID), 'classify');
     expect(after).toBe(before + 1);
