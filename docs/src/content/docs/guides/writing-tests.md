@@ -150,7 +150,7 @@ Caused by: Error: pollInObsidian was still polling when the test timed out: poll
 The name is the source of the `poll` closure. Pass `timeoutMessage` to say in words what the poll waits for.
 
 - **Vitest:** needs `obsidian-integration-testing/vitest-setup` in the project's `setupFiles`. It covers a test and its `beforeEach` and `afterEach` hooks. Vitest gives `beforeAll` and `afterAll` hooks no signal of their timeout, nor can the harness tell concurrent tests apart, so pass `timeoutInMilliseconds` to a poll there if the timeout is shorter than two minutes. The same goes for a cleanup poll in `afterEach`: after a test that timed out, its signal is used up, so a poll in the hook runs until its own timeout.
-- **Jest:** needs `obsidian-integration-testing/jest-setup` in `setupFilesAfterEnv`, and Jest's default runner. It covers tests and every hook, but not `test.concurrent`. The poll ends a little before the timeout (a tenth of it, one second at most), so the test fails with the poll's own error.
+- **Jest:** needs Jest 30, `obsidian-integration-testing/jest-setup` in `setupFilesAfterEnv`, and Jest's default runner. It covers tests and every hook, but not `test.concurrent`. The poll ends a little before the timeout (a tenth of it, one second at most), so the test fails with the poll's own error.
 - **Another framework:** register a function that returns the `AbortSignal` of the running test with `setTestSignalResolver`.
 
 ## Related

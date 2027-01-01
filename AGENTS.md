@@ -65,7 +65,7 @@ Adding a test project, changing a Vitest config, a timeout or coverage, or a CI 
 
 ## L4. Peer dependencies
 
-Changing `peerDependencies`.
+Changing `peerDependencies`, the supported Vitest and Jest versions, or a report of `import-x/no-extraneous-dependencies`.
 
 ## L5. Transport configuration
 
