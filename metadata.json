@@ -6710,5 +6710,16 @@
       "chrome": "156.0.8078.100"
     },
     "ecmaScriptVersion": "ES2024"
+  },
+  "1.16.3": {
+    "changelogUrl": {
+      "desktopCatalyst": "https://obsidian.md/changelog/2026-12-31-desktop-v1.16.3/",
+      "mobileCatalyst": "https://obsidian.md/changelog/2026-12-31-mobile-v1.16.3/"
+    },
+    "channel": "catalyst",
+    "downloads": {
+      "asar": "https://releases.obsidian.md/release/obsidian-1.16.3.asar.gz"
+    },
+    "minRecommendedInstallerVersion": "1.1.9"
   }
 }
