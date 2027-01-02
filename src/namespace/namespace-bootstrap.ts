@@ -2363,7 +2363,6 @@ function bootstrapNamespace(bootstrapParams: GenerateFunctionCallParams<Bootstra
     const savedReloadConfig = replaceMethods(vault, {
       reloadConfig(): Promise<void> {
         heldReloadCount++;
-        // eslint-disable-next-line typescript-dev-toolkit/prefer-noop-async -- This closure is serialized and cannot import `noopAsync`.
         return Promise.resolve();
       }
     });

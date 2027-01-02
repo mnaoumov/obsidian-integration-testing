@@ -1,5 +1,5 @@
 import { exitIfScriptDisabled } from '@mnaoumov/typescript-dev-toolkit/env-toggle';
-import { resolveToolCommand } from '@mnaoumov/typescript-dev-toolkit/package-manager';
+import { resolveNativeTscCommand } from '@mnaoumov/typescript-dev-toolkit/native-typescript';
 import { execFromRoot } from '@mnaoumov/typescript-dev-toolkit/root';
 import {
   copyFileSync,
@@ -48,7 +48,7 @@ function copySourceDeclarationFiles(): void {
 }
 
 async function main(): Promise<void> {
-  await execFromRoot([...resolveToolCommand({ tool: 'tsc' }), '--project', 'tsconfig.build.json']);
+  await execFromRoot([...resolveNativeTscCommand(), '--project', 'tsconfig.build.json']);
   copySourceDeclarationFiles();
 
   const dtsFiles = collectDeclarationFiles(ESM_DIR);

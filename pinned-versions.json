@@ -100,7 +100,7 @@
     },
     "typescript": {
       "section": "devDependencies",
-      "why": "typescript-eslint peer-requires >=4.8.4 <6.1.0, so type-aware ESLint cannot run on TypeScript 7 — which is already published as latest, so the caret sweep would drift straight onto it. Held at the newest 6.x. Propagates to the whole tree via overrides.typescript = $typescript. obsidian-test-mocks pins the same version for the same reason and records the underlying tsgo detail; the @mnaoumov packages pin it too.",
+      "why": "TypeScript 6 stays installed for ESLint: typescript-eslint peer-requires the range below, so 6.x is the last usable major for it, and 7 is already published as latest, so the caret sweep would drift straight onto it. Held at the newest 6.x. Propagates to the whole tree via overrides.typescript = $typescript. The pin holds only what reads the compiler API: type checking and the published declarations already run on TypeScript 7, which @mnaoumov/typescript-dev-toolkit installs as @typescript/native.",
       "check": "node -e \"process.stdout.write(require('typescript-eslint/package.json').peerDependencies.typescript)\"",
       "expect": ">=4.8.4 <6.1.0"
     },
@@ -131,13 +131,6 @@
       "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@mnaoumov/typescript-dev-toolkit/package.json','utf8')).peerDependencies['satteri'])\"",
       "expect": "^0.10.5 || ^0.11.6",
       "manualCheck": "Go back to a caret range once the toolkit peer-accepts satteri 0.12, then re-run the sweep and npm run docs:build."
-    },
-    "@mnaoumov/typescript-dev-toolkit": {
-      "section": "devDependencies",
-      "why": "Held on 18.1 (tilde) so the sweep does not float it to 19.0.0 (published 2026-12-31), which npm cannot resolve: @mnaoumov/obsidian-dev-toolkit 19.6.1, its newest release, peers ^15.4.0 || ^16.0.0 || ^17.0.0 || ^18.0.0.",
-      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@mnaoumov/obsidian-dev-toolkit/package.json','utf8')).peerDependencies['@mnaoumov/typescript-dev-toolkit'])\"",
-      "expect": "^15.4.0 || ^16.0.0 || ^17.0.0 || ^18.0.0",
-      "manualCheck": "Go back to a caret range once obsidian-dev-toolkit peer-accepts typescript-dev-toolkit ^19.0.0. scripts/build-compile.ts and scripts/build-types.ts have to change in the same commit: 19 type-checks on TypeScript 7 and gives checkProjectTypes other parameters. Re-run the sweep and the gate."
     }
   }
 }
